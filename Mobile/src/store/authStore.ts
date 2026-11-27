@@ -5,6 +5,7 @@ import type { AuthResponse, UserProfile } from "@/types/auth";
 import { getSecureItem, setSecureItem, deleteSecureItem } from "@/utils/storage";
 import { isTokenExpired } from "@/utils/jwt";
 import * as authApi from "@/api/endpoints/auth";
+import { unregisterDevicePushTokenAsync } from "@/features/notifications/mobilePush";
 
 interface AuthState {
   token: string | null;
@@ -82,6 +83,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async (redirect = true) => {
+    if (get().token) {
+      await unregisterDevicePushTokenAsync();
+    }
     await deleteSecureItem(STORAGE_KEYS.AUTH_TOKEN);
     await deleteSecureItem(STORAGE_KEYS.AUTH_EXPIRES_AT);
     set({ token: null, expiresAt: null, user: null });

@@ -115,6 +115,7 @@ public class AppDbContext : DbContext
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+    public DbSet<UserPushToken> UserPushTokens => Set<UserPushToken>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<UserAssignedLocation> UserAssignedLocations => Set<UserAssignedLocation>();
     public DbSet<UserAssignedBusinessUnit> UserAssignedBusinessUnits => Set<UserAssignedBusinessUnit>();
@@ -124,6 +125,7 @@ public class AppDbContext : DbContext
     public DbSet<CompanyCalendar> CompanyCalendars => Set<CompanyCalendar>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<EmployeeLifecycleEvent> EmployeeLifecycleEvents => Set<EmployeeLifecycleEvent>();
+    public DbSet<EmployeeAction> EmployeeActions => Set<EmployeeAction>();
     public DbSet<OutboundEmailLog> OutboundEmailLogs => Set<OutboundEmailLog>();
     public DbSet<NotificationConfig> NotificationConfigs => Set<NotificationConfig>();
     public DbSet<IntegrationConfig> IntegrationConfigs => Set<IntegrationConfig>();

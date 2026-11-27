@@ -3,7 +3,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { Badge } from "@/components/ui/Badge";
 import { colors } from "@/theme/colors";
 import type { NotificationItem } from "@/types/notifications";
-import { formatRelativeTime, notificationCategoryStyle } from "./notificationsUtils";
+import {
+  formatNotificationBody,
+  formatRelativeTime,
+  notificationCategoryStyle,
+} from "./notificationsUtils";
 
 interface NotificationRowProps {
   item: NotificationItem;
@@ -13,6 +17,7 @@ interface NotificationRowProps {
 export function NotificationRow({ item, onPress }: NotificationRowProps) {
   const unread = !item.readAt;
   const style = notificationCategoryStyle(item.category);
+  const displayBody = formatNotificationBody(item);
 
   return (
     <Pressable
@@ -59,7 +64,7 @@ export function NotificationRow({ item, onPress }: NotificationRowProps) {
           </View>
 
           <Text className="mt-1 text-xs leading-4 text-muted" numberOfLines={3}>
-            {item.body}
+            {displayBody}
           </Text>
 
           <View className="mt-2 flex-row items-center gap-2">

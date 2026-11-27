@@ -15,3 +15,4 @@ export { ActivityRow, formatLeaveActivityMeta } from "./ActivityRow";
 export { QuickActionTile } from "./QuickActionTile";
 export { DashboardSectionTitle } from "./DashboardSectionTitle";
 export { DashboardCtaButton } from "./DashboardCtaButton";
+export { AdminAttendanceDashboard } from "./AdminAttendanceDashboard";

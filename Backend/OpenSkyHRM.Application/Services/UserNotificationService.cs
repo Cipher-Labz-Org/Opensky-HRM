@@ -11,8 +11,13 @@ namespace OpenSkyHRM.Application.Services;
 public class UserNotificationService : IUserNotificationService
 {
     private readonly AppDbContext _db;
+    private readonly IMobilePushService _mobilePush;
 
-    public UserNotificationService(AppDbContext db) => _db = db;
+    public UserNotificationService(AppDbContext db, IMobilePushService mobilePush)
+    {
+        _db = db;
+        _mobilePush = mobilePush;
+    }
 
     public async Task<UserNotificationInboxDto> GetInboxAsync(Guid userId, int take,
         CancellationToken cancellationToken = default)
@@ -158,7 +163,7 @@ public class UserNotificationService : IUserNotificationService
         if (await _db.UserNotifications.AnyAsync(n => n.DedupeKey == dedupeKey, cancellationToken))
             return false;
 
-        _db.UserNotifications.Add(new UserNotification
+        var entity = new UserNotification
         {
             UserId = userId,
             Title = title.Trim(),
@@ -167,8 +172,13 @@ public class UserNotificationService : IUserNotificationService
             DedupeKey = dedupeKey,
             RelatedEmployeeAttachmentId = relatedEmployeeAttachmentId,
             SourceUserId = sourceUserId,
-        });
+        };
+        _db.UserNotifications.Add(entity);
         await _db.SaveChangesAsync(cancellationToken);
+
+        await _mobilePush.SendAsync(
+            new MobilePushMessage(entity.UserId, entity.Title, entity.Body, entity.Category, entity.Id),
+            cancellationToken);
         return true;
     }
 
@@ -220,7 +230,7 @@ public class UserNotificationService : IUserNotificationService
         const string category = "BirthdayWishReply";
         var dedupe = $"BD-WISH-REPLY:{wishNotificationId:D}:{Guid.NewGuid():N}";
 
-        _db.UserNotifications.Add(new UserNotification
+        var replyNotification = new UserNotification
         {
             UserId = senderUserId.Value,
             Title = title,
@@ -228,7 +238,8 @@ public class UserNotificationService : IUserNotificationService
             Category = category,
             DedupeKey = dedupe,
             SourceUserId = recipientUserId,
-        });
+        };
+        _db.UserNotifications.Add(replyNotification);
 
         _db.UserNotifications.Add(new UserNotification
         {
@@ -242,6 +253,14 @@ public class UserNotificationService : IUserNotificationService
         });
 
         await _db.SaveChangesAsync(cancellationToken);
+        await _mobilePush.SendAsync(
+            new MobilePushMessage(
+                replyNotification.UserId,
+                replyNotification.Title,
+                replyNotification.Body,
+                replyNotification.Category,
+                replyNotification.Id),
+            cancellationToken);
         return new BirthdayWishReplyResult(true, null);
     }
 

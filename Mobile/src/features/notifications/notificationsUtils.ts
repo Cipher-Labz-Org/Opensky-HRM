@@ -78,6 +78,44 @@ export function notificationCategoryStyle(category: string): CategoryStyle {
   return resolveCategoryStyle(category);
 }
 
+function formatIsoCalendarDate(isoDate: string): string {
+  const match = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate.trim();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return isoDate.trim();
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function formatNotificationBody(
+  item: Pick<NotificationItem, "category" | "body">
+): string {
+  const raw = item.body?.trim() ?? "";
+  if (!raw) return "";
+
+  if (item.category.toLowerCase().includes("birthday") && raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof parsed.isoDate === "string" && parsed.isoDate.trim()) {
+        return formatIsoCalendarDate(parsed.isoDate);
+      }
+      if (typeof parsed.shortDate === "string" && parsed.shortDate.trim()) {
+        return parsed.shortDate.trim();
+      }
+    } catch {
+      // Fall back to raw body if not valid JSON.
+    }
+  }
+
+  return item.body;
+}
+
 export function countNotifications(items: NotificationItem[]): {
   total: number;
   unread: number;

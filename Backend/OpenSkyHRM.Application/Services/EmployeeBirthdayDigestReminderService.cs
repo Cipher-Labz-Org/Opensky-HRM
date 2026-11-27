@@ -15,6 +15,7 @@ public class EmployeeBirthdayDigestReminderService : IEmployeeBirthdayDigestRemi
     private const string LegacyDigestCategory = "EmployeeBirthdayDigest";
 
     private readonly AppDbContext _db;
+    private readonly IMobilePushService _mobilePush;
     private readonly ILogger<EmployeeBirthdayDigestReminderService> _logger;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -24,9 +25,11 @@ public class EmployeeBirthdayDigestReminderService : IEmployeeBirthdayDigestRemi
 
     public EmployeeBirthdayDigestReminderService(
         AppDbContext db,
+        IMobilePushService mobilePush,
         ILogger<EmployeeBirthdayDigestReminderService> logger)
     {
         _db = db;
+        _mobilePush = mobilePush;
         _logger = logger;
     }
 
@@ -139,6 +142,11 @@ public class EmployeeBirthdayDigestReminderService : IEmployeeBirthdayDigestRemi
             _db.UserNotifications.AddRange(rows);
             await _db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
+
+            var pushMessages = rows
+                .Select(r => new MobilePushMessage(r.UserId, r.Title, r.Body, r.Category, r.Id))
+                .ToList();
+            await _mobilePush.SendBatchAsync(pushMessages, cancellationToken);
         }
         catch
         {

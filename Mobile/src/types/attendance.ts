@@ -8,11 +8,17 @@ export interface AttendanceRecord {
   punchOut: string | null;
   workedHours: number | null;
   status: string;
+  remarks?: string | null;
   source: string | null;
   shiftName: string | null;
+  shiftType?: string | null;
+  expectedStart?: string | null;
+  expectedEnd?: string | null;
   isLate: boolean;
   lateMins: number;
   isEarlyDeparture: boolean;
+  earlyDepartureMins?: number;
+  isShortHours?: boolean;
   isOnLeave: boolean;
   latitude: number | null;
   longitude: number | null;

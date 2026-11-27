@@ -3,7 +3,7 @@
     "name": "OpenSky HRM",
     "slug": "opensky-hrm",
     "scheme": "openskyhrm",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.cipherlabz.openskyhrm",
-      "buildNumber": "37",
+      "buildNumber": "38",
       "infoPlist": {
         "NSCameraUsageDescription": "OpenSky HRM uses the camera to scan business unit or location QR codes for attendance punch in/out.",
         "NSLocationWhenInUseUsageDescription": "OpenSky HRM may capture your location when you punch attendance.",
@@ -40,7 +40,8 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.INTERNET",
-        "android.permission.ACCESS_NETWORK_STATE"
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -67,6 +68,13 @@
       "expo-splash-screen",
       "expo-status-bar",
       "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#76B82A"
+        }
+      ],
       "./plugins/withCleartextTraffic",
       [
         "expo-build-properties",

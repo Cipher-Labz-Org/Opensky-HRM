@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<IVendorLicensingAuthService, VendorLicensingAuthService>();
         services.AddScoped<IEmployeeService, EmployeeService>();
         services.AddScoped<IEmployeeLifecycleService, EmployeeLifecycleService>();
+        services.AddScoped<IEmployeeActionService, EmployeeActionService>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<ILeaveService, LeaveService>();
         services.AddScoped<ILeaveEntitlementService, LeaveEntitlementService>();
@@ -74,6 +75,8 @@ public static class DependencyInjection
         services.AddScoped<IAppraisalService, AppraisalService>();
         services.AddScoped<ILearningService, LearningService>();
         services.AddScoped<ITrainingAssignmentService, TrainingAssignmentService>();
+        services.AddScoped<IMobilePushService, ExpoMobilePushService>();
+        services.AddScoped<IMobileAppVersionService, MobileAppVersionService>();
         services.AddScoped<IUserNotificationService, UserNotificationService>();
         services.AddScoped<IDrugTransportLicenseExpiryReminderService, DrugTransportLicenseExpiryReminderService>();
         services.AddScoped<IEmployeeBirthdayDigestReminderService, EmployeeBirthdayDigestReminderService>();
@@ -100,6 +103,7 @@ public static class DependencyInjection
         services.AddScoped<TrainingDueReminderJob>();
         services.AddScoped<DrugTransportLicenseExpiryReminderJob>();
         services.AddScoped<EmployeeBirthdayDigestReminderJob>();
+        services.AddScoped<EmployeeActionsEffectiveJob>();
         services.AddScoped<AiDataRetentionJob>();
 
         return services;

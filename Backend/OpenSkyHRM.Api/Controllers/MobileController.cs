@@ -16,15 +16,18 @@ public class MobileController : ControllerBase
     private readonly ISystemSettingService _systemSettings;
     private readonly IConfiguration _config;
     private readonly FileStorageOptions _fileStorage;
+    private readonly IMobileAppVersionService _appVersionService;
 
     public MobileController(
         ISystemSettingService systemSettings,
         IConfiguration config,
-        IOptions<FileStorageOptions> fileStorage)
+        IOptions<FileStorageOptions> fileStorage,
+        IMobileAppVersionService appVersionService)
     {
         _systemSettings = systemSettings;
         _config = config;
         _fileStorage = fileStorage.Value;
+        _appVersionService = appVersionService;
     }
 
     /// <summary>Public connection metadata for the mobile app (no secrets).</summary>
@@ -43,6 +46,15 @@ public class MobileController : ControllerBase
             companyLogoUrl = string.IsNullOrEmpty(logo) ? null : logo,
             companyId = FileStoragePathHelper.SanitizeSegment(_fileStorage.ResolvedCompanyFolder),
         });
+    }
+
+    /// <summary>Latest Android / iOS store version info for the in-app update prompt.</summary>
+    [HttpGet("app-version")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetAppVersion(CancellationToken cancellationToken = default)
+    {
+        var info = await _appVersionService.GetAppVersionInfoAsync(cancellationToken);
+        return Ok(info);
     }
 
     /// <summary>PNG QR code encoding the mobile deep link for scan-to-connect.</summary>

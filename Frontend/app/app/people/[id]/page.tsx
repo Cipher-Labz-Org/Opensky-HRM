@@ -2,6 +2,7 @@
 
 import { appAlert, appConfirm } from "@/components/ui/appDialogs";
 import { useState, useEffect, useCallback, useRef, useMemo, type FormEvent } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -447,6 +448,54 @@ interface EmployeeLifecycleEventRow {
 interface EmployeeLifecycleTimeline {
   milestones: EmployeeLifecycleEventRow[];
   roleHistory: EmployeeLifecycleEventRow[];
+}
+
+/** Employee action row (promotion, transfer, warning, etc.) shown on the Job tab. */
+interface ProfileEmployeeActionRow {
+  id: string;
+  actionType: string;
+  effectiveDate: string;
+  status: string;
+  title: string;
+  details: string;
+  changeSummary: string | null;
+  createdAt: string;
+  warningFromDate: string | null;
+  warningToDate: string | null;
+  fromJobTitleName: string | null;
+  toJobTitleName: string | null;
+  fromGradeName: string | null;
+  toGradeName: string | null;
+  fromDepartmentName: string | null;
+  toDepartmentName: string | null;
+  fromLocationName: string | null;
+  toLocationName: string | null;
+  fromBusinessUnitName: string | null;
+  toBusinessUnitName: string | null;
+  fromPositionName: string | null;
+  toPositionName: string | null;
+  createdByUsername: string | null;
+}
+
+const PROFILE_ACTION_STYLES: Record<string, { pill: string; dot: string; accent: string }> = {
+  Promotion: { pill: "bg-indigo-50 text-indigo-700 ring-indigo-200", dot: "bg-indigo-500", accent: "bg-indigo-500" },
+  Transfer: { pill: "bg-emerald-50 text-emerald-700 ring-emerald-200", dot: "bg-emerald-500", accent: "bg-emerald-500" },
+  Warning: { pill: "bg-orange-50 text-orange-700 ring-orange-200", dot: "bg-orange-500", accent: "bg-orange-500" },
+  Recognition: { pill: "bg-amber-50 text-amber-700 ring-amber-200", dot: "bg-amber-500", accent: "bg-amber-500" },
+  Other: { pill: "bg-slate-100 text-slate-700 ring-slate-200", dot: "bg-slate-500", accent: "bg-slate-500" },
+};
+
+/** Builds "From → To" lines for a job/org change action. */
+function profileActionChanges(a: ProfileEmployeeActionRow): Array<{ label: string; from: string | null; to: string | null }> {
+  const pairs: Array<{ label: string; from: string | null; to: string | null }> = [
+    { label: "Job Title", from: a.fromJobTitleName, to: a.toJobTitleName },
+    { label: "Grade", from: a.fromGradeName, to: a.toGradeName },
+    { label: "Position", from: a.fromPositionName, to: a.toPositionName },
+    { label: "Department", from: a.fromDepartmentName, to: a.toDepartmentName },
+    { label: "Location", from: a.fromLocationName, to: a.toLocationName },
+    { label: "Business Unit", from: a.fromBusinessUnitName, to: a.toBusinessUnitName },
+  ];
+  return pairs.filter((p) => p.to);
 }
 
 function buildEmployeePutPayload(
@@ -1128,6 +1177,24 @@ export default function EmployeeDetailPage() {
   const [pendingOffboarding, setPendingOffboarding] = useState<PendingLifecycleTaskRow[]>([]);
   const [lifecycleTimeline, setLifecycleTimeline] = useState<EmployeeLifecycleTimeline | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
+  const [employeeActions, setEmployeeActions] = useState<ProfileEmployeeActionRow[]>([]);
+  const [employeeActionsLoading, setEmployeeActionsLoading] = useState(false);
+  const [actionTypeFilter, setActionTypeFilter] = useState<string>("all");
+  const [actionModalOpen, setActionModalOpen] = useState(false);
+  const [actionSaving, setActionSaving] = useState(false);
+  const [actionForm, setActionForm] = useState({
+    actionType: "Promotion",
+    effectiveDate: formatLocalDateToIso(new Date()),
+    title: "",
+    details: "",
+    warningFromDate: "",
+    warningToDate: "",
+    toJobTitleId: "",
+    toGradeId: "",
+    toDepartmentId: "",
+    toLocationId: "",
+    toBusinessUnitId: "",
+  });
 
   const leaveBalanceYear = new Date().getFullYear();
   const [leaveBalanceRows, setLeaveBalanceRows] = useState<LeaveBalanceWidgetRow[]>([]);
@@ -1674,6 +1741,89 @@ export default function EmployeeDetailPage() {
     if (!id || !visibleWidgets.includes("lifecycle")) return;
     void loadLifecycleTimeline();
   }, [id, visibleWidgets, loadLifecycleTimeline]);
+
+  const loadEmployeeActions = useCallback(async () => {
+    if (!id) return;
+    setEmployeeActionsLoading(true);
+    try {
+      const rows = await apiFetch<ProfileEmployeeActionRow[]>(`/api/employee-actions?employeeId=${id}`);
+      setEmployeeActions(Array.isArray(rows) ? rows : []);
+    } catch {
+      setEmployeeActions([]);
+    } finally {
+      setEmployeeActionsLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (pageTab !== "job" || !id) return;
+    void loadEmployeeActions();
+  }, [pageTab, id, loadEmployeeActions]);
+
+  const openProfileActionModal = useCallback((presetType = "Promotion") => {
+    setActionForm({
+      actionType: presetType,
+      effectiveDate: formatLocalDateToIso(new Date()),
+      title: "",
+      details: "",
+      warningFromDate: "",
+      warningToDate: "",
+      toJobTitleId: "",
+      toGradeId: "",
+      toDepartmentId: "",
+      toLocationId: "",
+      toBusinessUnitId: "",
+    });
+    setActionModalOpen(true);
+  }, []);
+
+  const handleSaveProfileAction = async () => {
+    if (!id) return;
+    if (!actionForm.effectiveDate) {
+      await appAlert("Please select an effective date.");
+      return;
+    }
+    const isJobChange = actionForm.actionType === "Promotion" || actionForm.actionType === "Transfer";
+    if (
+      isJobChange &&
+      !actionForm.toJobTitleId &&
+      !actionForm.toGradeId &&
+      !actionForm.toDepartmentId &&
+      !actionForm.toLocationId &&
+      !actionForm.toBusinessUnitId &&
+      !actionForm.title.trim()
+    ) {
+      await appAlert("Select at least one new job/organization detail or enter a title.");
+      return;
+    }
+
+    setActionSaving(true);
+    try {
+      await apiFetch("/api/employee-actions", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: id,
+          actionType: actionForm.actionType,
+          effectiveDate: actionForm.effectiveDate,
+          title: actionForm.title.trim() || null,
+          details: actionForm.details.trim() || null,
+          warningFromDate: actionForm.actionType === "Warning" && actionForm.warningFromDate ? actionForm.warningFromDate : null,
+          warningToDate: actionForm.actionType === "Warning" && actionForm.warningToDate ? actionForm.warningToDate : null,
+          toJobTitleId: isJobChange && actionForm.toJobTitleId ? actionForm.toJobTitleId : null,
+          toGradeId: isJobChange && actionForm.toGradeId ? actionForm.toGradeId : null,
+          toDepartmentId: isJobChange && actionForm.toDepartmentId ? actionForm.toDepartmentId : null,
+          toLocationId: isJobChange && actionForm.toLocationId ? actionForm.toLocationId : null,
+          toBusinessUnitId: isJobChange && actionForm.toBusinessUnitId ? actionForm.toBusinessUnitId : null,
+        }),
+      });
+      setActionModalOpen(false);
+      await Promise.all([loadEmployeeActions(), load(), loadLifecycleTimeline()]);
+    } catch (err) {
+      await appAlert(err instanceof Error ? err.message : "Could not save employee action.");
+    } finally {
+      setActionSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (pageTab !== "profile" || !emp || typeof window === "undefined") return;
@@ -3608,29 +3758,8 @@ export default function EmployeeDetailPage() {
   function renderEmployeeLifecycleMain(employee: EmployeeDetail) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start">
-          <div className="flex w-full shrink-0 flex-col items-center border-b border-slate-100 pb-4 text-center md:w-[160px] md:border-b-0 md:border-r md:border-slate-100 md:pb-0 md:pr-4">
-            <div className="grid h-[88px] w-[88px] place-items-center rounded-full border-4 border-sky-100 bg-gradient-to-br from-sky-400 to-blue-600 text-2xl font-extrabold text-white shadow-md shadow-sky-500/20">
-              {initials}
-            </div>
-            <h3 className="mt-3 text-sm font-bold text-slate-800">{employee.fullName}</h3>
-            <span className="mt-1 line-clamp-2 text-[11px] font-semibold leading-snug text-sky-900">
-              {employee.jobTitleName ?? employee.positionTitle ?? "—"}
-            </span>
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${lifecycleColors[employee.status] ?? "bg-gray-400"}`} />
-              {lifecycleLabels[employee.status] ?? employee.status}
-            </span>
-            <p className="mt-2 text-[11px] text-slate-500">
-              Tenure:{" "}
-              <span className="font-semibold text-slate-700">
-                {employee.terminationDate
-                  ? formatTenureSpan(employee.joinDate, employee.terminationDate)
-                  : formatTenureSpan(employee.joinDate)}
-              </span>
-            </p>
-          </div>
-          <div className="min-w-0 flex-1 md:pl-1">
+        <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1">
             <div
               className="max-h-[min(65vh,560px)] overflow-y-auto overflow-x-hidden overscroll-contain pr-2 [scrollbar-gutter:stable] scroll-smooth [scrollbar-width:thin] [scrollbar-color:rgb(203_213_225)_rgb(241_245_249)] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-slate-100"
               title="Scroll to see lifecycle milestones and role responsibilities"
@@ -3945,183 +4074,200 @@ export default function EmployeeDetailPage() {
       <FlashMessageBanner msg={msg} onClear={() => setMsg(null)} />
 
       {/* ══════════════════════════════════════════════════
-          TAB: PROFILE — About card + Quick Access + widgets
+          TAB: PROFILE — Clean Hero + Lifecycle + Overview
          ══════════════════════════════════════════════════ */}
       {isProfileTab && (
-        <div className="grid items-stretch gap-5 lg:grid-cols-2">
-          {/* Left column stack */}
-          {(wOn("about") || (wOn("lifecycle") && !wOn("about"))) && (
-            <div className="flex h-full min-w-0 flex-col gap-3">
-          {/* ABOUT CARD */}
+        <div className="space-y-5">
+          {/* HERO PROFILE SUMMARY CARD */}
           {wOn("about") && (
-            <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className={sectionCardHeaderRowSm}>
-                <div className="flex items-center gap-2"><SectionIcon path="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" color="bg-slate-600" /><h2 className="text-[15px] font-bold text-slate-700">About</h2></div>
+            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+              <div className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
+                <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+                  <button type="button" onClick={openPhotoModal} className="group relative shrink-0 cursor-pointer">
+                    {emp.profileImageUrl ? (
+                      <img
+                        src={resolveAssetUrl(emp.profileImageUrl) ?? ""}
+                        alt={emp.fullName}
+                        className="h-20 w-20 rounded-2xl border-2 border-slate-100 object-cover shadow-sm sm:h-24 sm:w-24"
+                      />
+                    ) : (
+                      <div className="grid h-20 w-20 place-items-center rounded-2xl border-2 border-blue-100 bg-gradient-to-br from-blue-500 to-indigo-600 text-2xl font-extrabold text-white shadow-sm sm:h-24 sm:w-24 sm:text-3xl">
+                        {initials}
+                      </div>
+                    )}
+                    <div className="absolute -bottom-1.5 -right-1.5 grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-100 shadow-sm transition group-hover:bg-slate-200">
+                      <svg className="h-3.5 w-3.5 text-slate-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                      </svg>
+                    </div>
+                  </button>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-xl font-bold tracking-tight text-slate-900">{emp.fullName}</h2>
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                        <span className={`h-2 w-2 rounded-full ${lifecycleColors[emp.status] ?? "bg-gray-400"}`} />
+                        {lifecycleLabels[emp.status] ?? emp.status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span className="font-semibold text-blue-700">
+                        {emp.jobTitleName ?? emp.positionTitle ?? "No title"}
+                      </span>
+                      {emp.departmentName ? (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span>{emp.departmentName}</span>
+                        </>
+                      ) : null}
+                      {emp.locationName ? (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span className="inline-flex items-center gap-1 text-slate-500">
+                            <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            {emp.locationName}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-500">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                        ID: {emp.employeeCode}
+                      </span>
+                      <span className="rounded-md bg-sky-50 px-2 py-0.5 font-medium text-sky-700">
+                        Tenure:{" "}
+                        {emp.terminationDate
+                          ? formatTenureSpan(emp.joinDate, emp.terminationDate)
+                          : formatTenureSpan(emp.joinDate)}
+                      </span>
+                      {emp.employmentType ? (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
+                          {employmentTypeDisplayName(employmentTypes, emp.employmentType)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
                 {(isAdmin || hasPermission("People", "Update")) && (
                   <button
                     type="button"
                     onClick={() => router.push(ROUTES.peopleEdit(emp.id))}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
                   >
-                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
                     Edit employee
                   </button>
                 )}
               </div>
-              <div className="flex min-h-0 flex-1 flex-col p-4">
-                <div className="flex flex-col gap-4 md:flex-row md:items-start">
-                  {/* Avatar */}
-                  <div className="flex w-[132px] shrink-0 flex-col items-center text-center sm:w-[148px]">
-                    <button type="button" onClick={openPhotoModal} className="relative group cursor-pointer">
-                      {emp.profileImageUrl ? (
-                        <img src={resolveAssetUrl(emp.profileImageUrl) ?? ""} alt={emp.fullName} className="h-[104px] w-[104px] rounded-full border-4 border-slate-100 object-cover sm:h-[112px] sm:w-[112px]" />
-                      ) : (
-                        <div className="grid h-[104px] w-[104px] place-items-center rounded-full border-4 border-slate-100 bg-gradient-to-br from-blue-100 to-indigo-100 text-3xl font-extrabold text-blue-800 sm:h-[112px] sm:w-[112px] sm:text-4xl">{initials}</div>
-                      )}
-                      <div className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-100 transition group-hover:bg-slate-200">
-                        <svg className="h-3 w-3 text-slate-500" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-                      </div>
-                    </button>
-                    <h3 className="mt-3 text-sm font-bold text-slate-800">{emp.fullName}</h3>
-                    <span className="mt-1 inline-block rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                      {emp.jobTitleName ?? emp.positionTitle ?? "No title"} - {emp.departmentName ?? "—"}
-                    </span>
-                    <div className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500">
-                      <svg className="h-3 w-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                      {emp.locationName ?? "—"}
+
+              {/* Quick Key Facts Strip */}
+              <div className="grid grid-cols-2 gap-4 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 sm:grid-cols-4 sm:px-6">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Joined Date</div>
+                  <div className="mt-0.5 text-xs font-semibold text-slate-800">{fmtDate(emp.joinDate)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Birthday</div>
+                  <div className="mt-0.5 text-xs font-semibold text-slate-800">{fmtBirthday(emp.dateOfBirth)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Work Email</div>
+                  <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                    {displayWorkEmail(emp.email) || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Mobile</div>
+                  <div className="mt-0.5 text-xs font-semibold text-slate-800">{emp.phone ?? "—"}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MAIN 2-COLUMN CONTENT GRID */}
+          <div className="grid items-start gap-5 lg:grid-cols-12">
+            {/* LEFT: Employee Lifecycle Timeline */}
+            {wOn("lifecycle") && (
+              <div className="flex min-w-0 flex-col rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-7">
+                {renderEmployeeLifecycleHeader()}
+                <div className="flex min-h-0 flex-1 flex-col p-5">
+                  {renderEmployeeLifecycleMain(emp)}
+                </div>
+              </div>
+            )}
+
+            {/* RIGHT: Employee Details + Onboarding & Offboarding */}
+            <div className={`flex min-w-0 flex-col gap-5 ${wOn("lifecycle") ? "lg:col-span-5" : "lg:col-span-12"}`}>
+              {wOn("about") && (
+                <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+                  <div className={sectionCardHeaderRowSm}>
+                    <div className="flex items-center gap-2">
+                      <SectionIcon path="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" color="bg-slate-600" />
+                      <h2 className="text-[15px] font-bold text-slate-700">Employee Details</h2>
                     </div>
                   </div>
-                  {/* Info sections — vertical with scroll */}
-                  <div className="min-w-0 flex-1 max-h-[min(200px,42vh)] overflow-y-auto overflow-x-hidden pl-3 pr-1 sm:pl-4">
-                    <div className="space-y-4">
-                      <div>
-                        <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-600"><SectionIcon path="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" color="bg-blue-500" />Basic Info</h4>
+                  <div className="space-y-4 p-5">
+                    <div>
+                      <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Basic Info</h4>
+                      <div className="space-y-1">
                         <InfoRow label="Full Name" value={emp.fullName} />
-                        <InfoRow label="Employee Id" value={emp.employeeCode} />
+                        <InfoRow label="Employee ID" value={emp.employeeCode} />
                         <InfoRow label="Fingerprint ID" value={emp.fingerprintId ?? "—"} />
                         <InfoRow label="Birthday" value={fmtBirthday(emp.dateOfBirth)} />
                       </div>
-                      <div className="border-t border-slate-100 pt-3">
-                        <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-600"><SectionIcon path="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" color="bg-slate-600" />Job</h4>
+                    </div>
+                    <div className="border-t border-slate-100 pt-3.5">
+                      <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Job &amp; Org</h4>
+                      <div className="space-y-1">
+                        <InfoRow label="Job Title" value={emp.jobTitleName ?? emp.positionTitle ?? "—"} />
+                        <InfoRow label="Department" value={emp.departmentName ?? "—"} />
+                        <InfoRow label="Location" value={emp.locationName ?? "—"} />
                         <InfoRow label="Joined Date" value={fmtDate(emp.joinDate)} />
-                        <InfoRow label="Sub Unit" value={emp.departmentName ?? "—"} />
-                        <div className="flex py-0.5">
-                          <span className="w-24 shrink-0 text-xs text-slate-400">Status:</span>
-                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                            <span className={`h-1.5 w-1.5 rounded-full ${lifecycleColors[emp.status] ?? "bg-gray-400"}`} />{lifecycleLabels[emp.status] ?? emp.status}
-                            {emp.status === "Active" && emp.joinDate && (
-                              <span className="text-[9px] font-normal text-slate-400 ml-0.5">({fmtDateDisplay(emp.joinDate)})</span>
-                            )}
-                            {emp.status !== "Active" && emp.terminationDate && (
-                              <span className="text-[9px] font-normal text-slate-400 ml-0.5">({fmtDateDisplay(emp.terminationDate)})</span>
-                            )}
-                          </span>
-                        </div>
                         <InfoRow label="Emp. Type" value={employmentTypeDisplayName(employmentTypes, emp.employmentType)} />
                       </div>
-                      <div className="border-t border-slate-100 pt-3">
-                        <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-600"><SectionIcon path="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" color="bg-green-500" />Contact</h4>
+                    </div>
+                    <div className="border-t border-slate-100 pt-3.5">
+                      <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Contact</h4>
+                      <div className="space-y-1">
                         <InfoRow label="Mobile" value={emp.phone ?? "—"} />
                         <InfoRow label="Email" value={displayWorkEmail(emp.email) || "—"} />
                       </div>
                     </div>
                   </div>
                 </div>
-
-                {wOn("lifecycle") && (
-                  <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-4">
-                    {renderEmployeeLifecycleHeader()}
-                    <div className="flex min-h-0 flex-1 flex-col pt-2">
-                      {renderEmployeeLifecycleMain(emp)}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-
-          {wOn("lifecycle") && !wOn("about") && (
-            <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-              {renderEmployeeLifecycleHeader()}
-              <div className="flex min-h-0 flex-1 flex-col p-4">
-                {renderEmployeeLifecycleMain(emp)}
-              </div>
-            </div>
-          )}
-
-            </div>
-          )}
-
-          {(wOn("quickAccess") || wOn("birthdaysNotices") || wOn("pendingLifecycleTasks")) && (
-            <div className="flex h-full min-w-0 flex-col gap-5">
-              {/* QUICK ACCESS */}
-              {wOn("quickAccess") && (
-                <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <div className={sectionCardHeaderRowSm}>
-                    <div className="flex items-center gap-2"><SectionIcon path="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" color="bg-slate-600" /><h2 className="text-[15px] font-bold text-slate-700">Quick Access</h2></div>
-                    <WidgetGear onRemove={() => removeWidget("quickAccess")} />
-                  </div>
-                  <div className="space-y-0.5 p-3">
-                    {[
-                      {
-                        label: "Career Development",
-                        sub: "Individual Development Plans",
-                        bg: "bg-amber-500",
-                        icon: "M13 7h8m0 0v8m0-8l-8 8-4-4-6 6",
-                        href: `${ROUTES.learning}?tab=assignments&employeeId=${id}`,
-                      },
-                      {
-                        label: "Discipline",
-                        sub: "Disciplinary Cases",
-                        bg: "bg-red-500",
-                        icon: "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z",
-                        href: `${ROUTES.employeeActions}?type=Warning&employeeId=${id}`,
-                      },
-                    ].map((item) => (
-                      <button
-                        key={item.sub}
-                        type="button"
-                        onClick={() => router.push(item.href)}
-                        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-50"
-                      >
-                        <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${item.bg}`}><svg className="h-3.5 w-3.5 text-white" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d={item.icon}/></svg></div>
-                        <div><div className="text-[10px] font-medium text-slate-400">{item.label}</div><div className="text-xs font-semibold text-slate-700">{item.sub}</div></div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {wOn("birthdaysNotices") && (
-                <div id="birthdays-notices" className="min-w-0 scroll-mt-28">
-                  <BirthdaysCompanyNoticesWidget />
-                </div>
               )}
 
               {wOn("pendingLifecycleTasks") && (
-                <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex min-h-0 flex-col rounded-2xl border border-slate-200/90 bg-white shadow-sm">
                   <div className={sectionCardHeaderRowSm}>
                     <div className="flex items-center gap-2">
                       <SectionIcon
                         path="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
                         color="bg-teal-600"
                       />
-                      <h2 className="text-[15px] font-bold text-slate-700">Onboarding &amp; offboarding</h2>
+                      <h2 className="text-[15px] font-bold text-slate-700">Onboarding &amp; Offboarding</h2>
                     </div>
                     <WidgetGear onRemove={() => removeWidget("pendingLifecycleTasks")} />
                   </div>
-                  <div className="p-4">
+                  <div className="p-5">
                     {pendingLifecycleLoading && (
-                      <div className="flex justify-center py-8">
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-teal-200 border-t-teal-600" />
+                      <div className="flex justify-center py-6">
+                        <div className="h-7 w-7 animate-spin rounded-full border-2 border-teal-200 border-t-teal-600" />
                       </div>
                     )}
                     {!pendingLifecycleLoading && pendingLifecycleErr && (
                       <p className="text-center text-xs text-amber-700">{pendingLifecycleErr}</p>
                     )}
                     {!pendingLifecycleLoading && !pendingLifecycleErr && (
-                      <div className="max-h-[min(52vh,420px)] space-y-5 overflow-y-auto pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+                      <div className="max-h-[min(45vh,360px)] space-y-4 overflow-y-auto pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
                         {(() => {
                           const renderSection = (label: string, rows: PendingLifecycleTaskRow[]) => (
                             <div>
@@ -4135,7 +4281,7 @@ export default function EmployeeDetailPage() {
                                 ) : null}
                               </div>
                               {rows.length > 0 ? (
-                                <ul className="space-y-2">
+                                <ul className="mt-2 space-y-2">
                                   {rows.map((t) => (
                                     <li
                                       key={`${t.kind}-${t.id}`}
@@ -4183,11 +4329,11 @@ export default function EmployeeDetailPage() {
                 </div>
               )}
             </div>
-          )}
+          </div>
 
           {/* LEAVE BALANCE */}
           {wOn("leaveBalance") && (
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className={sectionCardHeaderRowSm}>
                 <div className="flex items-center gap-2">
                   <SectionIcon path="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" color="bg-indigo-500" />
@@ -4857,6 +5003,336 @@ export default function EmployeeDetailPage() {
             </div>
           </div>
         </form>
+
+        {/* Promotions, transfers, warnings & other employee actions */}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className={`${sectionCardHeaderRow} z-10`}>
+            <div className="flex items-center gap-2.5">
+              <SectionIcon path="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" color="bg-indigo-600" />
+              <div>
+                <h2 className="text-[15px] font-bold text-slate-700">Promotions &amp; Employee Actions</h2>
+                <p className="text-[11px] font-medium text-slate-400">
+                  Promotions, transfers, warnings and other actions recorded for this employee
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                {employeeActions.length} record{employeeActions.length === 1 ? "" : "s"}
+              </span>
+              {(isAdmin || hasPermission("People", "Update")) && (
+                <button
+                  type="button"
+                  onClick={() => openProfileActionModal("Promotion")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                >
+                  + Add Action
+                </button>
+              )}
+              <Link
+                href={`${ROUTES.employeeActions}?employeeId=${emp.id}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+              >
+                Manage actions →
+              </Link>
+            </div>
+          </div>
+
+          <div className="border-b border-slate-100 bg-slate-50/50 px-5 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {["all", "Promotion", "Transfer", "Warning", "Recognition", "Other"].map((t) => {
+                const active = actionTypeFilter === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setActionTypeFilter(t)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {t === "all" ? "All" : t}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="p-5">
+            {employeeActionsLoading && employeeActions.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">Loading employee actions…</p>
+            ) : employeeActions.filter((a) => actionTypeFilter === "all" || a.actionType === actionTypeFilter).length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-8 text-center">
+                <p className="text-sm font-semibold text-slate-600">
+                  {actionTypeFilter === "all" ? "No promotions or actions yet" : `No ${actionTypeFilter.toLowerCase()} records yet`}
+                </p>
+                <p className="text-xs text-slate-400">Record a promotion, transfer, warning, or recognition for {emp.fullName}.</p>
+                {(isAdmin || hasPermission("People", "Update")) && (
+                  <button
+                    type="button"
+                    onClick={() => openProfileActionModal(actionTypeFilter === "all" ? "Promotion" : actionTypeFilter)}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                  >
+                    + Add {actionTypeFilter === "all" ? "Promotion / Action" : actionTypeFilter}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ol className="relative space-y-4">
+                {employeeActions
+                  .filter((a) => actionTypeFilter === "all" || a.actionType === actionTypeFilter)
+                  .map((a, idx, list) => {
+                  const style = PROFILE_ACTION_STYLES[a.actionType] ?? PROFILE_ACTION_STYLES.Other;
+                  const isScheduled = a.status === "Scheduled";
+                  const changes = profileActionChanges(a);
+                  return (
+                    <li key={a.id} className="relative flex gap-4">
+                      <div className="flex w-3 shrink-0 flex-col items-center">
+                        <span className={`mt-1.5 h-3 w-3 rounded-full ring-4 ring-white ${isScheduled ? "bg-sky-400" : style.accent}`} />
+                        {idx < list.length - 1 && <span className="mt-1 w-px flex-1 bg-slate-200" />}
+                      </div>
+                      <div className="min-w-0 flex-1 rounded-xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${style.pill}`}>
+                              <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
+                              {a.actionType}
+                            </span>
+                            {isScheduled ? (
+                              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">
+                                Scheduled
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                Applied
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-semibold text-slate-600">
+                            Effective {formatDate(a.effectiveDate)}
+                          </div>
+                        </div>
+
+                        <div className="mt-2 text-sm font-semibold text-slate-900">{a.title}</div>
+
+                        {changes.length > 0 && (
+                          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                            {changes.map((c) => (
+                              <div key={c.label} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{c.label}</div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-slate-700">
+                                  {c.from && c.from !== c.to && (
+                                    <>
+                                      <span className="text-slate-400 line-through">{c.from}</span>
+                                      <span className="text-slate-300">→</span>
+                                    </>
+                                  )}
+                                  <span className="font-semibold text-slate-900">{c.to}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {a.actionType === "Warning" && a.warningFromDate && a.warningToDate && (
+                          <div className="mt-2 text-xs font-medium text-orange-600">
+                            Warning period: {formatDate(a.warningFromDate)} – {formatDate(a.warningToDate)}
+                          </div>
+                        )}
+
+                        {a.details && (
+                          <p className="mt-2.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-600">{a.details}</p>
+                        )}
+
+                        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
+                          <span>Recorded {formatDate(a.createdAt)}</span>
+                          {a.createdByUsername && <span>by @{a.createdByUsername}</span>}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        </div>
+
+        <Modal
+          open={actionModalOpen}
+          onClose={() => !actionSaving && setActionModalOpen(false)}
+          title={`Add ${actionForm.actionType} — ${emp.fullName}`}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">Action Type *</label>
+              <div className="flex flex-wrap gap-2">
+                {(["Promotion", "Transfer", "Warning", "Recognition", "Other"] as const).map((t) => {
+                  const active = actionForm.actionType === t;
+                  const st = PROFILE_ACTION_STYLES[t] ?? PROFILE_ACTION_STYLES.Other;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setActionForm((f) => ({ ...f, actionType: t }))}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? "border-slate-900 bg-slate-900 text-white shadow-sm"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${active ? "bg-white" : st.dot}`} />
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-3">
+              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Current Job Details</div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-400">Job Title</div>
+                  <div className="truncate font-semibold text-slate-800">{emp.jobTitleName || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-400">Grade</div>
+                  <div className="truncate font-semibold text-slate-800">{emp.gradeName || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-400">Department</div>
+                  <div className="truncate font-semibold text-slate-800">{emp.departmentName || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-400">Location</div>
+                  <div className="truncate font-semibold text-slate-800">{emp.locationName || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-400">Business Unit</div>
+                  <div className="truncate font-semibold text-slate-800">{emp.businessUnitName || "—"}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Effective Date *</label>
+                <DatePickerField
+                  value={actionForm.effectiveDate}
+                  onChange={(v) => setActionForm((f) => ({ ...f, effectiveDate: v }))}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Title (optional — auto-filled)</label>
+                <input
+                  type="text"
+                  value={actionForm.title}
+                  onChange={(e) => setActionForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder={`e.g. ${actionForm.actionType} to Senior Manager`}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {(actionForm.actionType === "Promotion" || actionForm.actionType === "Transfer") && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                <div className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  New {actionForm.actionType} Details
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">New Job Title</label>
+                    <FormSelect
+                      value={actionForm.toJobTitleId}
+                      onValueChange={(v) => setActionForm((f) => ({ ...f, toJobTitleId: v }))}
+                      options={[{ value: "", label: "No change" }, ...jobTitleOptions.map((j) => ({ value: j.id, label: j.name }))]}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">New Grade</label>
+                    <FormSelect
+                      value={actionForm.toGradeId}
+                      onValueChange={(v) => setActionForm((f) => ({ ...f, toGradeId: v }))}
+                      options={[{ value: "", label: "No change" }, ...gradeOptions.map((g) => ({ value: g.id, label: g.name }))]}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">New Department</label>
+                    <FormSelect
+                      value={actionForm.toDepartmentId}
+                      onValueChange={(v) => setActionForm((f) => ({ ...f, toDepartmentId: v }))}
+                      options={[{ value: "", label: "No change" }, ...departmentOptions.map((d) => ({ value: d.id, label: d.name }))]}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">New Location</label>
+                    <FormSelect
+                      value={actionForm.toLocationId}
+                      onValueChange={(v) => setActionForm((f) => ({ ...f, toLocationId: v }))}
+                      options={[{ value: "", label: "No change" }, ...locationOptions.map((l) => ({ value: l.id, label: l.name }))]}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">New Business Unit</label>
+                    <FormSelect
+                      value={actionForm.toBusinessUnitId}
+                      onValueChange={(v) => setActionForm((f) => ({ ...f, toBusinessUnitId: v }))}
+                      options={[{ value: "", label: "No change" }, ...businessUnitOptions.map((b) => ({ value: b.id, label: b.name }))]}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {actionForm.actionType === "Warning" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Warning From</label>
+                  <DatePickerField
+                    value={actionForm.warningFromDate}
+                    onChange={(v) => setActionForm((f) => ({ ...f, warningFromDate: v }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Warning To</label>
+                  <DatePickerField
+                    value={actionForm.warningToDate}
+                    onChange={(v) => setActionForm((f) => ({ ...f, warningToDate: v }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Reason / Notes</label>
+              <textarea
+                rows={3}
+                value={actionForm.details}
+                onChange={(e) => setActionForm((f) => ({ ...f, details: e.target.value }))}
+                placeholder="Add reason or remarks..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setActionModalOpen(false)} disabled={actionSaving}>
+                Cancel
+              </Button>
+              <Button onClick={() => void handleSaveProfileAction()} disabled={actionSaving}>
+                {actionSaving
+                  ? "Saving..."
+                  : actionForm.effectiveDate > formatLocalDateToIso(new Date())
+                    ? "Schedule Action"
+                    : "Save & Apply"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
 
         {(() => {
           const isTerminated = emp.status === "Terminated";

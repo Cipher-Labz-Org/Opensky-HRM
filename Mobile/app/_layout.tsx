@@ -8,6 +8,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as SplashScreen from "expo-splash-screen";
 import { useAuthStore } from "@/store/authStore";
 import { useConfigStore } from "@/store/configStore";
+import { useMobileNotifications } from "@/features/notifications";
+import { AppUpdateGate } from "@/features/appUpdate";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -26,6 +28,8 @@ function Bootstrap() {
   const authHydrated = useAuthStore((s) => s.hydrated);
   const configHydrated = useConfigStore((s) => s.hydrated);
 
+  useMobileNotifications();
+
   useEffect(() => {
     void (async () => {
       await Promise.all([hydrateConfig(), hydrateAuth()]);
@@ -38,11 +42,14 @@ function Bootstrap() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-    </Stack>
+    <>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+      </Stack>
+      <AppUpdateGate />
+    </>
   );
 }
 

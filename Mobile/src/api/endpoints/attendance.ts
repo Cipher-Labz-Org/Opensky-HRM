@@ -37,7 +37,7 @@ export async function punchAttendance(body: PunchRequest): Promise<AttendanceRec
 }
 
 export async function getAttendanceRecords(params: {
-  employeeId: string;
+  employeeId?: string;
   from: string;
   to: string;
   page?: number;
@@ -46,15 +46,51 @@ export async function getAttendanceRecords(params: {
   sortDir?: "asc" | "desc";
 }): Promise<PagedAttendanceResult> {
   const search = new URLSearchParams({
-    employeeId: params.employeeId,
     from: params.from,
     to: params.to,
     page: String(params.page ?? 1),
     pageSize: String(params.pageSize ?? 50),
   });
+  if (params.employeeId) search.set("employeeId", params.employeeId);
   if (params.sortBy) search.set("sortBy", params.sortBy);
   if (params.sortDir) search.set("sortDir", params.sortDir);
   return apiFetch<PagedAttendanceResult>(`/api/Attendance?${search.toString()}`);
+}
+
+/** Fetches all company attendance records for a single calendar date (admin view). */
+export async function getCompanyAttendanceForDate(dateIso: string): Promise<AttendanceRecord[]> {
+  const pageSize = 100;
+  const maxPages = 10;
+  const firstPage = await getAttendanceRecords({
+    from: dateIso,
+    to: dateIso,
+    page: 1,
+    pageSize,
+  });
+
+  const allItems = [...firstPage.items];
+  const totalPages = Math.min(
+    Math.ceil((firstPage.totalCount ?? allItems.length) / pageSize),
+    maxPages
+  );
+
+  if (totalPages > 1) {
+    const remaining = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, index) =>
+        getAttendanceRecords({
+          from: dateIso,
+          to: dateIso,
+          page: index + 2,
+          pageSize,
+        })
+      )
+    );
+    for (const pageResult of remaining) {
+      allItems.push(...pageResult.items);
+    }
+  }
+
+  return allItems;
 }
 
 export async function getAttendanceSummary(params: {

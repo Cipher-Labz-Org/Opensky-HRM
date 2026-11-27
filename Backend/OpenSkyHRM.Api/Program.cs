@@ -707,6 +707,11 @@ if (dbAvailable)
             job => job.ExecuteAsync(CancellationToken.None),
             Hangfire.Cron.Daily(6, 0));
 
+        RecurringJob.AddOrUpdate<OpenSkyHRM.Application.Jobs.EmployeeActionsEffectiveJob>(
+            "employee-actions-effective",
+            job => job.ExecuteAsync(),
+            Hangfire.Cron.Hourly());
+
         RecurringJob.AddOrUpdate<OpenSkyHRM.Application.Jobs.AiDataRetentionJob>(
             "ai-data-retention",
             job => job.ExecuteAsync(CancellationToken.None),

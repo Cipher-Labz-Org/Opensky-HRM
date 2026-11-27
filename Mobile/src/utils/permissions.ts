@@ -1,5 +1,10 @@
 import type { Permission, UserProfile } from "@/types/auth";
 
+export function isAdminUser(user: UserProfile | null): boolean {
+  if (!user) return false;
+  return user.roles.some((role) => role.trim().toUpperCase() === "ADMIN");
+}
+
 export function hasPermission(
   user: UserProfile | null,
   module: string,
@@ -7,7 +12,7 @@ export function hasPermission(
   scopes: string[] = ["Own", "Team", "All"]
 ): boolean {
   if (!user) return false;
-  if (user.roles.some((role) => role.toUpperCase() === "ADMIN")) return true;
+  if (isAdminUser(user)) return true;
   return user.permissions.some(
     (p: Permission) =>
       p.module === module && p.action === action && scopes.includes(p.scope)

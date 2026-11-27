@@ -153,20 +153,30 @@ export function ApprovalRequestCard({
         </View>
 
         <View className="mt-4 flex-row gap-3 pb-4">
-          <View className="min-h-[48px] flex-1">
-            <Pressable
-              onPress={onApprove}
-              disabled={acting}
-              style={({ pressed }) => ({
-                flex: 1,
-                minHeight: 48,
-                borderRadius: 16,
-                overflow: "hidden",
-                backgroundColor: colors.accent,
-                opacity: pressed || acting ? 0.88 : 1,
-              })}
-            >
-              <View className="flex-1 flex-row items-center justify-center gap-2 px-3 py-3.5">
+          <Pressable
+            onPress={onApprove}
+            disabled={acting}
+            accessibilityRole="button"
+            style={{ flex: 1 }}
+          >
+            {({ pressed }) => (
+              <View
+                style={{
+                  minHeight: 48,
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  backgroundColor: colors.accent,
+                  borderWidth: 2,
+                  borderColor: colors.accent,
+                  opacity: pressed || acting ? 0.85 : 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 12,
+                }}
+              >
                 {acting ? (
                   <ActivityIndicator color="#ffffff" />
                 ) : (
@@ -178,25 +188,33 @@ export function ApprovalRequestCard({
                   </>
                 )}
               </View>
-            </Pressable>
-          </View>
+            )}
+          </Pressable>
 
-          <View className="min-h-[48px] flex-1">
-            <Pressable
-              onPress={onReject}
-              disabled={acting}
-              style={({ pressed }) => ({
-                flex: 1,
-                minHeight: 48,
-                borderRadius: 16,
-                overflow: "hidden",
-                backgroundColor: colors.surface,
-                borderWidth: 2,
-                borderColor: colors.danger,
-                opacity: pressed || acting ? 0.88 : 1,
-              })}
-            >
-              <View className="flex-1 flex-row items-center justify-center gap-2 px-3 py-3.5">
+          <Pressable
+            onPress={onReject}
+            disabled={acting}
+            accessibilityRole="button"
+            style={{ flex: 1 }}
+          >
+            {({ pressed }) => (
+              <View
+                style={{
+                  minHeight: 48,
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  backgroundColor: colors.surface,
+                  borderWidth: 2,
+                  borderColor: colors.danger,
+                  opacity: pressed || acting ? 0.85 : 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 12,
+                }}
+              >
                 {acting ? (
                   <ActivityIndicator color={colors.danger} />
                 ) : (
@@ -208,8 +226,8 @@ export function ApprovalRequestCard({
                   </>
                 )}
               </View>
-            </Pressable>
-          </View>
+            )}
+          </Pressable>
         </View>
       </View>
     </View>

@@ -4,6 +4,7 @@ export const STORAGE_KEYS = {
   AUTH_EXPIRES_AT: "opensky_auth_expires_at",
   COMPANY_NAME: "opensky_company_name",
   COMPANY_LOGO_URL: "opensky_company_logo_url",
+  PUSH_TOKEN: "opensky_expo_push_token",
 } as const;
 
 export const APP_SCHEME = "openskyhrm";

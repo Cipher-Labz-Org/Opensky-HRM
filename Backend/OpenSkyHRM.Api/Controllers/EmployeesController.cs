@@ -83,16 +83,20 @@ public class EmployeesController : ControllerBase
     [HttpGet("{id:guid}/lifecycle-timeline")]
     public async Task<IActionResult> GetLifecycleTimeline(
         Guid id,
-        [FromServices] IEmployeeLifecycleService lifecycleService)
+        [FromServices] IEmployeeLifecycleService lifecycleService,
+        [FromServices] IEmployeeActionService employeeActionService)
     {
         if (!await CanReadEmployeeProfileAsync(id))
             return Forbid();
 
+        await employeeActionService.ApplyDueScheduledActionsAsync(HttpContext.RequestAborted);
         return Ok(await lifecycleService.GetTimelineAsync(id));
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id)
+    public async Task<IActionResult> GetById(
+        Guid id,
+        [FromServices] IEmployeeActionService employeeActionService)
     {
         // Own profile is always readable for linked accounts (mobile ESS / all roles).
         var ownId = await PeopleAccessHelper.ResolveOwnEmployeeIdAsync(User, _db);
@@ -100,6 +104,7 @@ public class EmployeesController : ControllerBase
             && !await ModuleRbacHelper.CanAccessEmployeeViaAnyModuleAsync(User, _db, id, "Read", "People", "EmployeeBio"))
             return Forbid();
 
+        await employeeActionService.ApplyDueScheduledActionsAsync(HttpContext.RequestAborted);
         var employee = await _employeeService.GetByIdAsync(id, null);
         return employee is null ? NotFound() : Ok(employee);
     }

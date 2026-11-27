@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import { RefreshControl, View } from "react-native";
 import { router, type Href } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoadingState, ScreenShell } from "@/components/ui";
 import { PunchActionCard, useTodayAttendanceRecord } from "@/features/attendance";
 import {
+  AdminAttendanceDashboard,
   DashboardAttendanceCard,
   DashboardCtaButton,
   DashboardDateHeader,
@@ -31,20 +32,23 @@ import { useAuthStore } from "@/store/authStore";
 import { useConfigStore } from "@/store/configStore";
 import { buildAssetUrl } from "@/utils/connect";
 import { isResponsibleLeaveApprover } from "@/types/leave";
-import { getEmployeeId, hasLicensedModule, canApproveLeave } from "@/utils/permissions";
+import { getEmployeeId, hasLicensedModule, canApproveLeave, isAdminUser } from "@/utils/permissions";
 import { LICENSED_MODULES } from "@/config/constants";
 import { endOfMonthIso, monthYearLabel, startOfMonthIso } from "@/utils/format";
 import { LOGIN_THEME } from "@/theme/loginTheme";
 
 export default function HomeScreen() {
+  const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const companyName = useConfigStore((s) => s.companyName);
   const apiBaseUrl = useConfigStore((s) => s.apiBaseUrl);
   const employeeId = getEmployeeId(user);
   const monthLabel = monthYearLabel(new Date().getMonth() + 1, new Date().getFullYear());
 
+  const isAdmin = isAdminUser(user);
   const showLeave = hasLicensedModule(user, LICENSED_MODULES.LEAVE);
   const showAttendance = hasLicensedModule(user, LICENSED_MODULES.ATTENDANCE);
+  const showPeople = hasLicensedModule(user, LICENSED_MODULES.PEOPLE);
   const showApprovals = showLeave && canApproveLeave(user);
 
   const profileQuery = useQuery({
@@ -177,6 +181,12 @@ export default function HomeScreen() {
     void todayRecordQuery.refetch();
     void unreadQuery.refetch();
     void pendingApprovalsQuery.refetch();
+    if (isAdmin && showAttendance) {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "attendance"] });
+      if (showPeople) {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      }
+    }
   };
 
   return (
@@ -201,6 +211,10 @@ export default function HomeScreen() {
           stats={welcomeStats}
         />
 
+        {isAdmin && showAttendance ? (
+          <AdminAttendanceDashboard canReadPeopleCount={showPeople} />
+        ) : null}
+
         {showAttendance && employeeId ? (
           <View>
             <DashboardSectionTitle
@@ -217,6 +231,9 @@ export default function HomeScreen() {
               onPunched={() => {
                 void todayRecordQuery.refetch();
                 void attendanceSummaryQuery.refetch();
+                if (isAdmin) {
+                  void queryClient.invalidateQueries({ queryKey: ["admin", "attendance"] });
+                }
               }}
             />
           </View>
