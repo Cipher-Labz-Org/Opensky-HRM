@@ -64,16 +64,19 @@ export function DashboardListRow({
 
   if (onPress) {
     return (
-      <Pressable
-        onPress={onPress}
-        className={`flex-row items-center px-4 py-3.5 ${isLast ? "" : "border-b"}`}
-        style={({ pressed }) => ({
-          opacity: pressed ? 0.92 : 1,
-          backgroundColor: pressed ? "#F8FBFE" : "#FFFFFF",
-          borderColor: LOGIN_THEME.border,
-        })}
-      >
-        {content}
+      <Pressable onPress={onPress} accessibilityRole="button">
+        {({ pressed }) => (
+          <View
+            className={`flex-row items-center px-4 py-3.5 ${isLast ? "" : "border-b"}`}
+            style={{
+              opacity: pressed ? 0.92 : 1,
+              backgroundColor: pressed ? "#F8FBFE" : "#FFFFFF",
+              borderColor: LOGIN_THEME.border,
+            }}
+          >
+            {content}
+          </View>
+        )}
       </Pressable>
     );
   }

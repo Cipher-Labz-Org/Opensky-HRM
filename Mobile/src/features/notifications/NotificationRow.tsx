@@ -20,21 +20,22 @@ export function NotificationRow({ item, onPress }: NotificationRowProps) {
   const displayBody = formatNotificationBody(item);
 
   return (
-    <Pressable
-      onPress={onPress}
-      className="mb-3 overflow-hidden rounded-2xl border"
-      style={({ pressed }) => ({
-        opacity: pressed ? 0.92 : unread ? 1 : 0.92,
-        backgroundColor: unread ? colors.accentSoft : colors.surface,
-        borderColor: unread ? colors.accent : colors.border,
-        borderWidth: 1,
-        shadowColor: colors.primaryDark,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: unread ? 0.08 : 0.04,
-        shadowRadius: 6,
-        elevation: unread ? 3 : 1,
-      })}
-    >
+    <Pressable onPress={onPress} accessibilityRole="button" className="mb-3">
+      {({ pressed }) => (
+        <View
+          className="overflow-hidden rounded-2xl border"
+          style={{
+            opacity: pressed ? 0.92 : unread ? 1 : 0.92,
+            backgroundColor: unread ? colors.accentSoft : colors.surface,
+            borderColor: unread ? colors.accent : colors.border,
+            borderWidth: 1,
+            shadowColor: colors.primaryDark,
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: unread ? 0.08 : 0.04,
+            shadowRadius: 6,
+            elevation: unread ? 3 : 1,
+          }}
+        >
       <View className="flex-row">
         <View
           className="w-14 items-center justify-center py-4"
@@ -77,6 +78,8 @@ export function NotificationRow({ item, onPress }: NotificationRowProps) {
           </View>
         </View>
       </View>
+        </View>
+      )}
     </Pressable>
   );
 }

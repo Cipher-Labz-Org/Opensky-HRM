@@ -60,17 +60,24 @@ export function DateField({
   return (
     <View className={`gap-1.5 ${containerClassName ?? ""}`}>
       <Text className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</Text>
-      <Pressable
-        onPress={openPicker}
-        className="flex-row items-center justify-between rounded-2xl border px-4 py-3.5"
-        style={{ borderColor: open ? colors.skyBlue : colors.border, backgroundColor: colors.soft }}
-      >
-        <Text className="text-[15px]" style={{ color: current ? colors.navy : colors.muted }}>
-          {current
-            ? current.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })
-            : placeholder}
-        </Text>
-        <Ionicons name="calendar-outline" size={18} color={colors.muted} />
+      <Pressable onPress={openPicker} accessibilityRole="button" accessibilityLabel={`${label} date`}>
+        {({ pressed }) => (
+          <View
+            className="flex-row items-center justify-between rounded-2xl border px-4 py-3.5"
+            style={{
+              borderColor: open ? colors.skyBlue : colors.border,
+              backgroundColor: colors.soft,
+              opacity: pressed ? 0.9 : 1,
+            }}
+          >
+            <Text className="text-[15px]" style={{ color: current ? colors.navy : colors.muted }}>
+              {current
+                ? current.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })
+                : placeholder}
+            </Text>
+            <Ionicons name="calendar-outline" size={18} color={colors.muted} />
+          </View>
+        )}
       </Pressable>
 
       {Platform.OS !== "android" ? (

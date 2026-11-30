@@ -64,19 +64,22 @@ interface ProfileEditHeaderProps {
 export function ProfileEditHeader({ title, subtitle, onBack }: ProfileEditHeaderProps) {
   return (
     <View className="px-4 pb-2 pt-2">
-      <Pressable
-        onPress={onBack}
-        className="mb-3 flex-row items-center gap-1 self-start rounded-full border px-3 py-1.5"
-        style={({ pressed }) => ({
-          opacity: pressed ? 0.85 : 1,
-          borderColor: colors.border,
-          backgroundColor: colors.surface,
-        })}
-      >
-        <Ionicons name="chevron-back" size={18} color={colors.navyMid} />
-        <Text className="text-sm font-semibold" style={{ color: colors.navyMid }}>
-          Back
-        </Text>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back">
+        {({ pressed }) => (
+          <View
+            className="mb-3 flex-row items-center gap-1 self-start rounded-full border px-3 py-1.5"
+            style={{
+              opacity: pressed ? 0.85 : 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <Ionicons name="chevron-back" size={18} color={colors.navyMid} />
+            <Text className="text-sm font-semibold" style={{ color: colors.navyMid }}>
+              Back
+            </Text>
+          </View>
+        )}
       </Pressable>
 
       <View className="flex-row items-center gap-2">

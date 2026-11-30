@@ -18,16 +18,18 @@ export function LeavePageHeader({ title, subtitle, showApply, onApply, onBack }:
   return (
     <View className="px-4 pb-2 pt-2">
       {onBack ? (
-        <Pressable
-          onPress={onBack}
-          hitSlop={10}
-          className="mb-2 flex-row items-center gap-1 self-start rounded-full py-1.5 pl-1 pr-3"
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-        >
-          <Ionicons name="chevron-back" size={22} color={colors.navy} />
-          <Text className="text-[15px] font-semibold" style={{ color: colors.navy }}>
-            Back
-          </Text>
+        <Pressable onPress={onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          {({ pressed }) => (
+            <View
+              className="mb-2 flex-row items-center gap-1 self-start rounded-full py-1.5 pl-1 pr-3"
+              style={{ opacity: pressed ? 0.6 : 1 }}
+            >
+              <Ionicons name="chevron-back" size={22} color={colors.navy} />
+              <Text className="text-[15px] font-semibold" style={{ color: colors.navy }}>
+                Back
+              </Text>
+            </View>
+          )}
         </Pressable>
       ) : null}
       <View className="flex-row items-start justify-between gap-3">
@@ -149,16 +151,19 @@ export function LeaveTopSection({ title, subtitle, stats, onApply }: LeaveTopSec
 
 export function ApplyHeaderButton({ onPress }: { onPress: () => void }) {
   return (
-    <Pressable
-      onPress={onPress}
-      className="flex-row items-center gap-1.5 rounded-full px-4 py-2.5"
-      style={({ pressed }) => ({
-        opacity: pressed ? 0.9 : 1,
-        backgroundColor: colors.accent,
-      })}
-    >
-      <Ionicons name="add-circle" size={18} color="#ffffff" />
-      <Text className="text-sm font-bold text-white">Apply</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Apply for leave">
+      {({ pressed }) => (
+        <View
+          className="flex-row items-center gap-1.5 rounded-full px-4 py-2.5"
+          style={{
+            backgroundColor: colors.accent,
+            opacity: pressed ? 0.9 : 1,
+          }}
+        >
+          <Ionicons name="add-circle" size={18} color="#ffffff" />
+          <Text className="text-sm font-bold text-white">Apply</Text>
+        </View>
+      )}
     </Pressable>
   );
 }

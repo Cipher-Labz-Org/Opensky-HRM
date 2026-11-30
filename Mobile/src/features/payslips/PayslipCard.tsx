@@ -14,21 +14,22 @@ interface PayslipCardProps {
 
 export function PayslipCard({ statement, isLatest, onPress }: PayslipCardProps) {
   return (
-    <Pressable
-      onPress={onPress}
-      className="mb-3 overflow-hidden rounded-2xl border"
-      style={({ pressed }) => ({
-        opacity: pressed ? 0.92 : 1,
-        backgroundColor: colors.surface,
-        borderColor: isLatest ? colors.accent : colors.border,
-        borderWidth: isLatest ? 1.5 : 1,
-        shadowColor: colors.primaryDark,
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: isLatest ? 0.1 : 0.06,
-        shadowRadius: 8,
-        elevation: isLatest ? 4 : 2,
-      })}
-    >
+    <Pressable onPress={onPress} accessibilityRole="button" className="mb-3">
+      {({ pressed }) => (
+        <View
+          className="overflow-hidden rounded-2xl border"
+          style={{
+            opacity: pressed ? 0.92 : 1,
+            backgroundColor: colors.surface,
+            borderColor: isLatest ? colors.accent : colors.border,
+            borderWidth: isLatest ? 1.5 : 1,
+            shadowColor: colors.primaryDark,
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: isLatest ? 0.1 : 0.06,
+            shadowRadius: 8,
+            elevation: isLatest ? 4 : 2,
+          }}
+        >
       <View
         className="flex-row items-center border-b px-4 py-3"
         style={{ borderColor: colors.border, backgroundColor: colors.primaryLight }}
@@ -75,6 +76,8 @@ export function PayslipCard({ statement, isLatest, onPress }: PayslipCardProps) 
           <Ionicons name="chevron-forward" size={18} color={colors.navyMid} />
         </View>
       </View>
+        </View>
+      )}
     </Pressable>
   );
 }

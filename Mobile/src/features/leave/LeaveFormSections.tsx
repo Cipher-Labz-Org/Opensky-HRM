@@ -24,11 +24,20 @@ export function LeaveTypeOption({ type, selected, onSelect }: LeaveTypeOptionPro
   return (
     <Pressable
       onPress={() => onSelect(type.id)}
-      className={`mb-2 flex-row items-center gap-3 rounded-2xl border px-4 py-3 ${
-        selected ? "border-primary bg-primary-light" : "border-border bg-surface"
-      }`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
+      accessibilityRole="button"
+      accessibilityLabel={type.name}
+      className="mb-2"
     >
+      {({ pressed }) => (
+        <View
+          className="flex-row items-center gap-3 rounded-2xl border px-4 py-3"
+          style={{
+            opacity: pressed ? 0.92 : 1,
+            borderColor: selected ? colors.accent : colors.border,
+            borderWidth: selected ? 1.5 : 1,
+            backgroundColor: selected ? colors.primaryLight : colors.surface,
+          }}
+        >
       <View
         className="rounded-xl p-2.5"
         style={{ backgroundColor: selected ? colors.navyMid : colors.soft }}
@@ -56,6 +65,8 @@ export function LeaveTypeOption({ type, selected, onSelect }: LeaveTypeOptionPro
         <Ionicons name="checkmark-circle" size={22} color={colors.accent} />
       ) : (
         <View className="h-5 w-5 rounded-full border-2 border-border" />
+      )}
+        </View>
       )}
     </Pressable>
   );

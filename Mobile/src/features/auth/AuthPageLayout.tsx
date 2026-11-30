@@ -247,22 +247,31 @@ export function AuthSecondaryButton({ title, loading, disabled, onPress }: AuthS
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
-      style={({ pressed }) => ({
-        minHeight: 48,
-        borderRadius: 16,
-        backgroundColor: colors.surface,
-        borderWidth: 1.5,
-        borderColor: colors.border,
-        opacity: pressed || isDisabled ? 0.88 : 1,
-      })}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: isDisabled }}
     >
-      <View className="min-h-[48px] items-center justify-center px-4">
-        {loading ? (
-          <ActivityIndicator color={colors.navyMid} />
-        ) : (
-          <Text style={{ fontSize: 15, fontWeight: "600", color: colors.navyMid }}>{title}</Text>
-        )}
-      </View>
+      {({ pressed }) => (
+        <View
+          style={{
+            minHeight: 48,
+            borderRadius: 16,
+            backgroundColor: colors.surface,
+            borderWidth: 1.5,
+            borderColor: colors.border,
+            opacity: pressed || isDisabled ? 0.88 : 1,
+            alignItems: "center",
+            justifyContent: "center",
+            paddingHorizontal: 16,
+          }}
+        >
+          {loading ? (
+            <ActivityIndicator color={colors.navyMid} />
+          ) : (
+            <Text style={{ fontSize: 15, fontWeight: "600", color: colors.navyMid }}>{title}</Text>
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }

@@ -103,25 +103,28 @@ export function ProfileActionRow({
   const style = actionToneStyles[tone];
 
   return (
-    <Pressable
-      onPress={onPress}
-      className={`flex-row items-center gap-3 px-4 py-3.5 ${isLast ? "" : "border-b border-border"}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
-    >
-      <View className="rounded-xl p-2" style={{ backgroundColor: style.iconBg }}>
-        <Ionicons name={icon} size={18} color={style.icon} />
-      </View>
-      <View className="min-w-0 flex-1">
-        <Text className="text-sm font-semibold" style={{ color: style.textColor }}>
-          {label}
-        </Text>
-        {subtitle ? (
-          <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      {({ pressed }) => (
+        <View
+          className={`flex-row items-center gap-3 px-4 py-3.5 ${isLast ? "" : "border-b border-border"}`}
+          style={{ opacity: pressed ? 0.85 : 1 }}
+        >
+          <View className="rounded-xl p-2" style={{ backgroundColor: style.iconBg }}>
+            <Ionicons name={icon} size={18} color={style.icon} />
+          </View>
+          <View className="min-w-0 flex-1">
+            <Text className="text-sm font-semibold" style={{ color: style.textColor }}>
+              {label}
+            </Text>
+            {subtitle ? (
+              <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -205,23 +208,30 @@ export function ProfilePhotoUploadCard({
           <Pressable
             onPress={onPickPhoto}
             disabled={loading}
-            style={({ pressed }) => ({
-              minHeight: 44,
-              borderRadius: 9999,
-              paddingHorizontal: 20,
-              paddingVertical: 10,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              backgroundColor: colors.accent,
-              opacity: pressed || loading ? 0.88 : 1,
-            })}
+            accessibilityRole="button"
+            accessibilityLabel={loading ? "Uploading photo" : "Choose photo"}
           >
-            <Ionicons name="camera-outline" size={16} color="#ffffff" />
-            <Text style={{ fontSize: 14, fontWeight: "700", color: "#ffffff" }}>
-              {loading ? "Uploading..." : "Choose photo"}
-            </Text>
+            {({ pressed }) => (
+              <View
+                style={{
+                  minHeight: 44,
+                  borderRadius: 9999,
+                  paddingHorizontal: 20,
+                  paddingVertical: 10,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  backgroundColor: colors.accent,
+                  opacity: pressed || loading ? 0.88 : 1,
+                }}
+              >
+                <Ionicons name="camera-outline" size={16} color="#ffffff" />
+                <Text style={{ fontSize: 14, fontWeight: "700", color: "#ffffff" }}>
+                  {loading ? "Uploading..." : "Choose photo"}
+                </Text>
+              </View>
+            )}
           </Pressable>
         </View>
       </View>

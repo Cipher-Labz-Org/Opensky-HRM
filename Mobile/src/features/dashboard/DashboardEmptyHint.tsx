@@ -37,15 +37,15 @@ export function DashboardEmptyHint({
         </Text>
       ) : null}
       {actionLabel && onAction ? (
-        <Pressable
-          onPress={onAction}
-          className="mt-4 rounded-full px-4 py-2"
-          style={({ pressed }) => ({
-            backgroundColor: LOGIN_THEME.skyBlue,
-            opacity: pressed ? 0.88 : 1,
-          })}
-        >
-          <Text className="text-xs font-bold text-white">{actionLabel}</Text>
+        <Pressable onPress={onAction} accessibilityRole="button">
+          {({ pressed }) => (
+            <View
+              className="mt-4 rounded-full px-4 py-2"
+              style={{ backgroundColor: LOGIN_THEME.skyBlue, opacity: pressed ? 0.88 : 1 }}
+            >
+              <Text className="text-xs font-bold text-white">{actionLabel}</Text>
+            </View>
+          )}
         </Pressable>
       ) : null}
     </View>

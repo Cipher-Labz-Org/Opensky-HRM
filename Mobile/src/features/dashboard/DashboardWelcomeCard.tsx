@@ -85,12 +85,10 @@ function WelcomeStatPill({ label, value, icon, tone = "teal", loading, onPress }
 
   if (onPress) {
     return (
-      <Pressable
-        onPress={onPress}
-        className="min-w-0 flex-1"
-        style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
-      >
-        {content}
+      <Pressable onPress={onPress} accessibilityRole="button" className="min-w-0 flex-1">
+        {({ pressed }) => (
+          <View style={{ flex: 1, opacity: pressed ? 0.88 : 1 }}>{content}</View>
+        )}
       </Pressable>
     );
   }

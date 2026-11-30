@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, Text, type PressableProps } from "react-native";
+import { ActivityIndicator, Pressable, Text, View, type PressableProps } from "react-native";
 import { colors } from "@/theme/colors";
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
@@ -9,18 +9,34 @@ interface ButtonProps extends PressableProps {
   variant?: ButtonVariant;
 }
 
-const variantClasses: Record<ButtonVariant, string> = {
-  primary: "bg-primary",
-  secondary: "bg-soft",
-  danger: "bg-danger",
-  ghost: "bg-transparent border border-border",
-};
-
-const textClasses: Record<ButtonVariant, string> = {
-  primary: "text-white",
-  secondary: "text-ink",
-  danger: "text-white",
-  ghost: "text-ink",
+const variantStyles: Record<
+  ButtonVariant,
+  { backgroundColor: string; borderColor: string; borderWidth: number; textColor: string }
+> = {
+  primary: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+    borderWidth: 0,
+    textColor: "#ffffff",
+  },
+  secondary: {
+    backgroundColor: colors.soft,
+    borderColor: colors.border,
+    borderWidth: 0,
+    textColor: colors.text,
+  },
+  danger: {
+    backgroundColor: colors.danger,
+    borderColor: colors.danger,
+    borderWidth: 0,
+    textColor: "#ffffff",
+  },
+  ghost: {
+    backgroundColor: "transparent",
+    borderColor: colors.border,
+    borderWidth: 1,
+    textColor: colors.text,
+  },
 };
 
 export function Button({
@@ -32,19 +48,34 @@ export function Button({
   ...props
 }: ButtonProps & { className?: string }) {
   const isDisabled = disabled || loading;
+  const style = variantStyles[variant];
+
   return (
     <Pressable
       accessibilityRole="button"
-      className={`rounded-xl px-4 py-3 items-center justify-center ${variantClasses[variant]} ${isDisabled ? "opacity-50" : ""} ${className ?? ""}`}
+      accessibilityLabel={title}
       disabled={isDisabled}
       {...props}
     >
-      {loading ? (
-        <ActivityIndicator
-          color={variant === "secondary" || variant === "ghost" ? colors.text : colors.surface}
-        />
-      ) : (
-        <Text className={`text-sm font-semibold ${textClasses[variant]}`}>{title}</Text>
+      {({ pressed }) => (
+        <View
+          className={`items-center justify-center rounded-xl px-4 py-3 ${className ?? ""}`}
+          style={{
+            backgroundColor: style.backgroundColor,
+            borderColor: style.borderColor,
+            borderWidth: style.borderWidth,
+            opacity: isDisabled ? 0.5 : pressed ? 0.9 : 1,
+            minHeight: 48,
+          }}
+        >
+          {loading ? (
+            <ActivityIndicator color={variant === "secondary" || variant === "ghost" ? colors.text : "#ffffff"} />
+          ) : (
+            <Text className="text-sm font-semibold" style={{ color: style.textColor }}>
+              {title}
+            </Text>
+          )}
+        </View>
       )}
     </Pressable>
   );
