@@ -229,6 +229,17 @@ workflows:
 
           else
 
+            # Codemagic publishing group stores the .p8 as PUBLISHER_PRIVATE_KEY; CLI expects PRIVATE_KEY.
+            if [ -z "${APP_STORE_CONNECT_PRIVATE_KEY:-}" ] && [ -n "${APP_STORE_CONNECT_PUBLISHER_PRIVATE_KEY:-}" ]; then
+              export APP_STORE_CONNECT_PRIVATE_KEY="$APP_STORE_CONNECT_PUBLISHER_PRIVATE_KEY"
+            fi
+
+            if [ -z "${APP_STORE_CONNECT_PRIVATE_KEY:-}" ]; then
+              echo "APP_STORE_CONNECT_PRIVATE_KEY not set; cannot query App Store Connect."
+              echo "Using Codemagic BUILD_NUMBER=$BUILD_NUMBER"
+              agvtool new-version -all "$BUILD_NUMBER"
+            else
+
             echo "Getting latest App Store build number..."
 
             LATEST_BUILD_NUMBER=$(
@@ -252,6 +263,7 @@ workflows:
 
               agvtool new-version -all "$NEW_BUILD_NUMBER"
 
+            fi
             fi
           fi
 

@@ -31,6 +31,8 @@ Group name: **`app_store_connect`**
 | `APP_STORE_CONNECT_KEY_IDENTIFIER` |
 | `APP_STORE_CONNECT_PUBLISHER_PRIVATE_KEY` |
 
+The increment-build script maps `APP_STORE_CONNECT_PUBLISHER_PRIVATE_KEY` → `APP_STORE_CONNECT_PRIVATE_KEY` for the `app-store-connect` CLI (same `.p8` as publishing). You can also define `APP_STORE_CONNECT_PRIVATE_KEY` in the group if you prefer.
+
 | `APP_STORE_APPLE_ID` | `6817197313` (OpenSky HRM in App Store Connect) |
 
 Workflow also sets `APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: "--apple-id 6817197313"` so publishing does not rely on bundle-ID lookup alone.
