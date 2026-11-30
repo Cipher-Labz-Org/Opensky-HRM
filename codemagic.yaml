@@ -23,7 +23,10 @@ workflows:
       vars:
         BUNDLE_ID: com.cipherlabz.openskyhrm
         APPLE_TEAM_ID: XL576225TB
-        APP_STORE_APPLE_ID: "0"
+        # App Store Connect → OpenSky HRM → General → App Information → Apple ID
+        APP_STORE_APPLE_ID: 6817197313
+        # Resolves "Unable to find App ID for Bundle ID" during IPA upload (Xcode altool lookup).
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: "--apple-id 6817197313"
 
       node: v20
       xcode: latest
