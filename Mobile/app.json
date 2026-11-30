@@ -3,7 +3,7 @@
     "name": "OpenSky HRM",
     "slug": "opensky-hrm",
     "scheme": "openskyhrm",
-    "version": "1.0.2",
+    "version": "1.0.12",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -28,6 +28,7 @@
     },
     "android": {
       "package": "com.opensky.hrm",
+      "versionCode": 8,
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
