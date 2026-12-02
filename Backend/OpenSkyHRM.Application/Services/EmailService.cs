@@ -963,7 +963,7 @@ public class EmailService : IEmailService
     private static readonly string[] KnownCompanySlugs =
     {
         "donandson", "stage2cafe", "cipherlabz", "besttrend", "nexawave", "stagecafe",
-        "rambank", "santhastore", "vivpharma", "gamma", "tasty", "mbkh", "demo", "epic",
+        "rambank", "santhastore", "vivpharma", "leadbag", "gamma", "tasty", "mbkh", "demo", "epic",
     };
 
     private static readonly Dictionary<string, string> CompanyNameAliases = new(StringComparer.OrdinalIgnoreCase)
@@ -974,6 +974,8 @@ public class EmailService : IEmailService
         ["santhastore"] = "santhastore",
         ["viv pharma"] = "vivpharma",
         ["vivpharma"] = "vivpharma",
+        ["lead bad"] = "leadbag",
+        ["leadbag"] = "leadbag",
         ["don & son"] = "donandson",
         ["don and son"] = "donandson",
         ["best trend"] = "besttrend",

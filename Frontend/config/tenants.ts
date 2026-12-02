@@ -75,6 +75,10 @@ const TENANT_META: Record<string, Omit<TenantConfig, "apiUrl">> = {
     companyId: "vivpharma",
     companyName: "Vivpharma",
   },
+  "leadbag.openskyhrm.com": {
+    companyId: "leadbag",
+    companyName: "Lead Bad",
+  },
 };
 
 function buildTenants(): Record<string, TenantConfig> {

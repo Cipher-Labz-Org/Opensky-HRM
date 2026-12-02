@@ -58,6 +58,10 @@ on:
         description: "API customer: vivpharma"
         type: boolean
         default: false
+      cust_leadbag:
+        description: "API customer: leadbag"
+        type: boolean
+        default: false
       cust_stagecafe:
         description: "API customer: stagecafe"
         type: boolean
@@ -188,6 +192,7 @@ jobs:
           T_RAMBANK: ${{ inputs.cust_rambank }}
           T_SANTHASTORE: ${{ inputs.cust_santhastore }}
           T_VIVPHARMA: ${{ inputs.cust_vivpharma }}
+          T_LEADBAG: ${{ inputs.cust_leadbag }}
           T_STAGECAFE: ${{ inputs.cust_stagecafe }}
           EXTRA: ${{ inputs.customers }}
         run: |
@@ -201,6 +206,7 @@ jobs:
           add rambank "$T_RAMBANK"
           add santhastore "$T_SANTHASTORE"
           add vivpharma "$T_VIVPHARMA"
+          add leadbag "$T_LEADBAG"
           add stagecafe "$T_STAGECAFE"
           extra=$(printf '%s' "$EXTRA" | tr -d ' ')
           if [ -n "$extra" ]; then list="${list:+$list,}$extra"; fi

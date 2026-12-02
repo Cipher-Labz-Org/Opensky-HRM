@@ -12,5 +12,6 @@
   "epic.openskyhrm.com": "http://epicbackend.openskyhrm.com",
   "rambank.openskyhrm.com": "https://rambankbackend.openskyhrm.com",
   "santhastore.openskyhrm.com": "https://santhastorebackend.openskyhrm.com",
-  "vivpharma.openskyhrm.com": "https://vivpharmabackend.openskyhrm.com"
+  "vivpharma.openskyhrm.com": "https://vivpharmabackend.openskyhrm.com",
+  "leadbag.openskyhrm.com": "https://leadbagbackend.openskyhrm.com"
 }
