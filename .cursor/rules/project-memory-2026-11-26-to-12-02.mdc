@@ -1,0 +1,27 @@
+---
+description: Project memory and key context from Nov 26 – Dec 2, 2026 sessions (mobile releases, Employee Actions, Lead Bad tenant)
+alwaysApply: true
+---
+
+# Recent Project Context (Nov 26 – Dec 2, 2026)
+
+Full chronological log: `docs/chat-history-2026-11-26-to-2026-12-02.md`.
+
+## Key Decisions & Patterns
+- **NativeWind v4 `Pressable` pitfall (Mobile):** Never combine `className` with a functional `style={({ pressed }) => ...}` callback on `<Pressable>`—`react-native-css-interop` drops the returned style on Android, making buttons invisible. Use plain style objects or an inner `<View>` for backgrounds/borders.
+- **Adding a new company/tenant:** Update all 5 places together:
+  1. `Frontend/config/tenants.ts`
+  2. `Frontend/config/tenant-backends.json`
+  3. `Backend/OpenSkyHRM.Application/Services/EmailService.cs`
+  4. `.github/workflows/hrm-build-deploy.yml` (`cust_<slug>`)
+  5. `Backend/OpenSkyHRM.Api/appsettings.Production.<Name>.example.json` (template only; not copied on publish)
+  - Note: A live site shows `"Tenant ... is not registered"` until the shared **web** frontend is redeployed from `master`.
+- **Mobile builds & versioning:**
+  - Android Play Store `1.0.12` (`versionCode: 8`) built via EAS (`cipherlabz-2`, `com.opensky.hrm`, `appVersionSource: local`).
+  - iOS App Store bumped to `1.0.13` (`buildNumber: 39`, `com.cipherlabz.openskyhrm`, Apple ID `6817197313`, Team `XL576225TB`) built via Codemagic (`codemagic.yaml` maps `APP_STORE_CONNECT_PUBLISHER_PRIVATE_KEY` → `APP_STORE_CONNECT_PRIVATE_KEY`).
+- **Employee Actions module:** Replaced `localStorage` with full backend (`EmployeeActionsController`, `POST /api/employee-actions/bulk`, `EmployeeActionsEffectiveJob` Hangfire job, `20261126160000_AddEmployeeActions`) + modernized UI on `/app/employee-actions` and employee profile **Job** tab.
+- **Mobile Push & App Update:** `UserPushToken` (`20261126150000_AddUserPushTokens`) + `ExpoMobilePushService` + `MobileAppVersionService` + `AdminAttendanceDashboard` (visible to `ADMIN` role only on mobile Home).
+
+## Pending Items
+- Redeploy shared **web** from `master` so `leadbag.openskyhrm.com` (commit `39b117e`) is live; provision `/etc/sites/leadbag/site.conf` & DB `leadbag` before API deploy.
+- Run Codemagic iOS workflow on `master` (`91831dd`+) to ship `1.0.13`.
