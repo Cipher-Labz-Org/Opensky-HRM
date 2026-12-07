@@ -139,7 +139,8 @@ public class LeaveEntitlementService : ILeaveEntitlementService
         var casualNewHireAccrual = await LoadCasualNewHireAccrualOptionsAsync();
         var al = CalculateShopOfficeAnnual(
             employee.JoinDate, year, asOf,
-            employee.EmploymentType, employee.DateOfPermanency, employee.ProbationEndDate);
+            employee.EmploymentType, employee.DateOfPermanency, employee.ProbationEndDate,
+            casualNewHireAccrual);
         var cl = CalculateShopOfficeCasual(
             employee.JoinDate,
             year,
@@ -153,12 +154,17 @@ public class LeaveEntitlementService : ILeaveEntitlementService
 
     private async Task<CasualLeaveNewHireAccrualOptions> LoadCasualNewHireAccrualOptionsAsync()
     {
-        var raw = await _db.SystemSettings
+        var keys = new[]
+        {
+            CasualLeaveNewHireAccrualSettings.EnabledKey,
+            CasualLeaveNewHireAccrualSettings.TargetKey,
+            CasualLeaveNewHireAccrualSettings.MonthsKey,
+        };
+        var dict = await _db.SystemSettings
             .AsNoTracking()
-            .Where(s => s.Key == CasualLeaveNewHireAccrualSettings.EnabledKey)
-            .Select(s => s.Value)
-            .FirstOrDefaultAsync();
-        return CasualLeaveNewHireAccrualSettings.Parse(raw);
+            .Where(s => keys.Contains(s.Key))
+            .ToDictionaryAsync(s => s.Key, s => s.Value, StringComparer.OrdinalIgnoreCase);
+        return CasualLeaveNewHireAccrualSettings.Parse(dict);
     }
 
     public async Task<List<EntitlementRuleDto>> GetRulesAsync()
@@ -259,7 +265,8 @@ public class LeaveEntitlementService : ILeaveEntitlementService
         return ruleType switch
         {
             "ChildOrderBased" => CalculateChildOrderEntitlement(ruleConfigJson),
-            "ShopOfficeAnnual" => CalculateShopOfficeAnnual(joinDate, forYear, asOf, employmentType, dateOfPermanency, probationEndDate),
+            "ShopOfficeAnnual" => CalculateShopOfficeAnnual(
+                joinDate, forYear, asOf, employmentType, dateOfPermanency, probationEndDate, accrual),
             "ShopOfficeCasual" => CalculateShopOfficeCasual(
                 joinDate, forYear, asOf, accrual, dateOfPermanency, probationEndDate, employmentType),
             "ShopOfficeSick" => CalculateShopOfficeSickEntitlement(ruleConfigJson),
@@ -363,7 +370,8 @@ public class LeaveEntitlementService : ILeaveEntitlementService
     }
 
     /// <summary>
-    /// Annual leave: (1) none in the joining calendar year; (2) after manual <paramref name="dateOfPermanency"/>, first eligible calendar year = join-quarter proration; then 14.
+    /// Annual leave: (1) optional pre-permanency 0.5 day/month accrual when enabled for Annual/Both (capped by configured months if set);
+    /// (2) after manual <paramref name="dateOfPermanency"/>, first eligible calendar year = join-quarter proration; then 14.
     /// No automatic permanent date from probation end or employment type — HR must set Date of Permanency on the employee profile.
     /// </summary>
     public static decimal CalculateShopOfficeAnnual(
@@ -372,10 +380,12 @@ public class LeaveEntitlementService : ILeaveEntitlementService
         DateTime asOfUtcDate,
         string? employmentType,
         DateTime? dateOfPermanency,
-        DateTime? probationEndDate)
+        DateTime? probationEndDate,
+        CasualLeaveNewHireAccrualOptions? accrualOptions = null)
     {
         var join = ToUtcDateOnly(joinDate);
         var asOf = ToUtcDateOnly(asOfUtcDate);
+        var accrual = accrualOptions ?? CasualLeaveNewHireAccrualSettings.Disabled;
 
         if (forYear < join.Year)
             return 0;
@@ -383,24 +393,75 @@ public class LeaveEntitlementService : ILeaveEntitlementService
         if (asOf < join)
             return 0;
 
-        if (forYear == join.Year)
+        var yearEnd = new DateTime(forYear, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var periodEnd = asOf < yearEnd ? asOf : yearEnd;
+        if (periodEnd < join)
             return 0;
 
         var permanentFrom = TryGetPermanentEffectiveDateUtc(dateOfPermanency);
+
+        decimal prePermanencyAccrual = 0;
+        if (accrual.AppliesToAnnual)
+        {
+            prePermanencyAccrual = CalculatePrePermanencyHalfDayAccrualForYear(
+                join, forYear, periodEnd, permanentFrom, accrual.MaxMonths, maxDaysCap: 14m);
+        }
+
+        if (forYear == join.Year)
+            return prePermanencyAccrual;
+
         if (!permanentFrom.HasValue)
-            return 0;
+            return prePermanencyAccrual;
 
         if (asOf < permanentFrom.Value)
-            return 0;
+            return prePermanencyAccrual;
 
         var firstEligibleYear = Math.Max(join.Year + 1, permanentFrom.Value.Year);
         if (forYear < firstEligibleYear)
-            return 0;
+            return prePermanencyAccrual;
 
         if (forYear == firstEligibleYear)
-            return AnnualLeaveDaysByJoinQuarter(join);
+            return Math.Max(AnnualLeaveDaysByJoinQuarter(join), prePermanencyAccrual);
 
         return 14;
+    }
+
+    private static decimal CalculatePrePermanencyHalfDayAccrualForYear(
+        DateTime join,
+        int forYear,
+        DateTime periodEnd,
+        DateTime? permanentFrom,
+        int? maxMonths,
+        decimal maxDaysCap)
+    {
+        var prePermanencyEnd = periodEnd;
+        if (permanentFrom.HasValue)
+        {
+            if (periodEnd < permanentFrom.Value)
+                prePermanencyEnd = periodEnd;
+            else if (permanentFrom.Value > join)
+                prePermanencyEnd = permanentFrom.Value.AddDays(-1);
+            else
+                prePermanencyEnd = join.AddDays(-1);
+        }
+
+        if (prePermanencyEnd < join)
+            return 0;
+
+        var completedThroughPeriod = CountCompletedCalendarMonthsFromJoin(join, prePermanencyEnd);
+        var completedBeforeYear = forYear > join.Year
+            ? CountCompletedCalendarMonthsFromJoin(join, new DateTime(forYear - 1, 12, 31, 0, 0, 0, DateTimeKind.Utc))
+            : 0;
+
+        if (maxMonths is > 0)
+        {
+            completedThroughPeriod = Math.Min(completedThroughPeriod, maxMonths.Value);
+            completedBeforeYear = Math.Min(completedBeforeYear, maxMonths.Value);
+        }
+
+        var monthsInYear = Math.Max(0, completedThroughPeriod - completedBeforeYear);
+        var accrued = monthsInYear * 0.5m;
+        return accrued > maxDaysCap ? maxDaysCap : accrued;
     }
 
     /// <summary>Backward-compatible overload: treats employee as permanent from join (no probation signals).</summary>
@@ -473,31 +534,15 @@ public class LeaveEntitlementService : ILeaveEntitlementService
 
         var permanentFrom = TryGetPermanentEffectiveDateUtc(dateOfPermanency);
 
-        if (!accrualOptions.Enabled)
+        if (!accrualOptions.AppliesToCasual)
         {
             if (permanentFrom.HasValue && periodEnd >= permanentFrom.Value && permanentFrom.Value.Year == forYear)
                 return ProRatedShopOfficeCasualSevenForYear(permanentFrom.Value, forYear, periodEnd);
             return 0;
         }
 
-        decimal total = 0;
-
-        var prePermanencyEnd = periodEnd;
-        if (permanentFrom.HasValue)
-        {
-            if (periodEnd < permanentFrom.Value)
-                prePermanencyEnd = periodEnd;
-            else if (permanentFrom.Value > join)
-                prePermanencyEnd = permanentFrom.Value.AddDays(-1);
-            else
-                prePermanencyEnd = join.AddDays(-1);
-        }
-
-        if (prePermanencyEnd >= join)
-        {
-            var completed = CountCompletedCalendarMonthsFromJoin(join, prePermanencyEnd);
-            total += completed * 0.5m;
-        }
+        decimal total = CalculatePrePermanencyHalfDayAccrualForYear(
+            join, forYear, periodEnd, permanentFrom, accrualOptions.MaxMonths, maxDaysCap: 7m);
 
         if (permanentFrom.HasValue && periodEnd >= permanentFrom.Value && permanentFrom.Value.Year == forYear)
             total += ProRatedShopOfficeCasualSevenForYear(permanentFrom.Value, forYear, periodEnd);

@@ -150,7 +150,22 @@ public class SystemSettingsController : ControllerBase
             && !CasualLeaveNewHireAccrualSettings.IsEnabled(dto.Value)
             && !string.Equals(dto.Value.Trim(), "false", StringComparison.OrdinalIgnoreCase))
         {
-            return BadRequest(new { message = "Use true or false for casual leave new-hire accrual." });
+            return BadRequest(new { message = "Use true or false for new-hire leave accrual." });
+        }
+
+        if (string.Equals(key, CasualLeaveNewHireAccrualSettings.TargetKey, StringComparison.OrdinalIgnoreCase)
+            && !CasualLeaveNewHireAccrualSettings.TryParseTarget(dto.Value, out _))
+        {
+            return BadRequest(new { message = "Invalid accrual leave type. Use Casual, Annual, or Both." });
+        }
+
+        if (string.Equals(key, CasualLeaveNewHireAccrualSettings.MonthsKey, StringComparison.OrdinalIgnoreCase)
+            && !CasualLeaveNewHireAccrualSettings.TryParseMonths(dto.Value, out _))
+        {
+            return BadRequest(new
+            {
+                message = $"Invalid accrual months. Use an integer from {CasualLeaveNewHireAccrualSettings.MinMonths} (until Date of Permanency) to {CasualLeaveNewHireAccrualSettings.MaxMonthsLimit}.",
+            });
         }
 
         await _service.SetAsync(key, dto.Value);

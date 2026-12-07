@@ -265,7 +265,7 @@ public static class LeaveSeeder
     public static async Task EnsureShopOfficeSickLeaveRuleAsync(AppDbContext context)
         => await EnsureShopOfficeRuleForLeaveTypeAsync(context, "LT-SIC", "ShopOfficeSick");
 
-    /// <summary>Idempotent system settings for optional pre-permanency casual leave accrual (0.5 day / month).</summary>
+    /// <summary>Idempotent system settings for optional pre-permanency leave accrual (0.5 day / month).</summary>
     public static async Task EnsureCasualLeaveNewHireAccrualSettingsAsync(AppDbContext context)
     {
         var defaults = new (string Key, string Value, string Description)[]
@@ -273,7 +273,15 @@ public static class LeaveSeeder
             (
                 CasualLeaveNewHireAccrualSettings.EnabledKey,
                 "false",
-                "When true, pre-permanency employees accrue 0.5 casual leave day per completed month from join until Date of Permanency (Shop & Office)"),
+                "When true, pre-permanency employees accrue 0.5 leave day per completed month from join until Date of Permanency (Shop & Office)"),
+            (
+                CasualLeaveNewHireAccrualSettings.TargetKey,
+                "Casual",
+                "Leave type for new-hire 0.5-day monthly accrual: Casual, Annual, or Both"),
+            (
+                CasualLeaveNewHireAccrualSettings.MonthsKey,
+                "0",
+                "Maximum months for new-hire 0.5-day monthly accrual (0 = until Date of Permanency, 1-24 = cap in months)"),
         };
 
         foreach (var (key, value, description) in defaults)

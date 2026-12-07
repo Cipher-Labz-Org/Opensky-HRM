@@ -60,6 +60,8 @@ export default function SettingsPage() {
   const [approvalConfigMessage, setApprovalConfigMessage] = useState<string | null>(null);
 
   const [casualNewHireHalfDayEnabled, setCasualNewHireHalfDayEnabled] = useState(false);
+  const [casualNewHireTarget, setCasualNewHireTarget] = useState<"Casual" | "Annual" | "Both">("Casual");
+  const [casualNewHireMonths, setCasualNewHireMonths] = useState<number>(0);
   const [casualNewHireSaving, setCasualNewHireSaving] = useState(false);
   const [casualNewHireMsg, setCasualNewHireMsg] = useState("");
 
@@ -115,6 +117,10 @@ export default function SettingsPage() {
     setCompanyName(getSystemSetting(settings, "CompanyName") ?? "");
     const casualAccrual = getSystemSetting(settings, "CasualLeaveNewHireHalfDayAccrualEnabled");
     setCasualNewHireHalfDayEnabled(casualAccrual === "true");
+    const targetRaw = (getSystemSetting(settings, "CasualLeaveNewHireHalfDayAccrualTarget") ?? "Casual").trim().toLowerCase();
+    setCasualNewHireTarget(targetRaw === "annual" ? "Annual" : targetRaw === "both" ? "Both" : "Casual");
+    const monthsRaw = Number.parseInt(getSystemSetting(settings, "CasualLeaveNewHireHalfDayAccrualMonths") ?? "0", 10);
+    setCasualNewHireMonths(Number.isFinite(monthsRaw) && monthsRaw >= 0 && monthsRaw <= 24 ? monthsRaw : 0);
   }
 
   useEffect(() => {
@@ -285,10 +291,20 @@ export default function SettingsPage() {
     setCasualNewHireSaving(true);
     setCasualNewHireMsg("");
     try {
-      await apiFetch("/api/system-settings/CasualLeaveNewHireHalfDayAccrualEnabled", {
-        method: "PUT",
-        body: JSON.stringify({ value: String(casualNewHireHalfDayEnabled) }),
-      });
+      await Promise.all([
+        apiFetch("/api/system-settings/CasualLeaveNewHireHalfDayAccrualEnabled", {
+          method: "PUT",
+          body: JSON.stringify({ value: String(casualNewHireHalfDayEnabled) }),
+        }),
+        apiFetch("/api/system-settings/CasualLeaveNewHireHalfDayAccrualTarget", {
+          method: "PUT",
+          body: JSON.stringify({ value: casualNewHireTarget }),
+        }),
+        apiFetch("/api/system-settings/CasualLeaveNewHireHalfDayAccrualMonths", {
+          method: "PUT",
+          body: JSON.stringify({ value: String(casualNewHireMonths) }),
+        }),
+      ]);
       setCasualNewHireMsg("Saved. Run leave balance recalculate for balances to refresh.");
       setTimeout(() => setCasualNewHireMsg(""), 5000);
     } catch (err) {
@@ -485,15 +501,14 @@ export default function SettingsPage() {
           ) : null}
         </div>
         <div className="mt-4 border-t border-slate-100 pt-4">
-          <p className="text-sm font-semibold text-slate-800">New hire casual leave (0.5 day / month)</p>
+          <p className="text-sm font-semibold text-slate-800">New hire leave accrual (0.5 day / month)</p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            When enabled, employees accrue 0.5 casual leave day per completed month from <strong>join date</strong> until the day before{" "}
-            <strong>Date of Permanency</strong> (leave that field empty until HR confirms permanency; it is not auto-filled from probation).
-            After you set Date of Permanency, casual leave follows the
-            Sri Lanka Shop &amp; Office Act (pro-rated 7 days for the rest of the joining year, then 7 days per calendar year).
-            Annual leave still uses permanency and join quarter per the Act. Default is off.
+            When enabled, pre-permanency employees accrue 0.5 day per completed month from <strong>join date</strong> for the selected leave type (
+            <strong>Casual</strong>, <strong>Annual</strong>, or <strong>Both</strong>), stopping at the day before{" "}
+            <strong>Date of Permanency</strong> or after the configured month limit (whichever comes first). After you set Date of Permanency,
+            leave follows the Sri Lanka Shop &amp; Office Act as usual. Default is off.
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-4">
+          <div className="mt-3 space-y-3">
             <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
               <input
                 type="checkbox"
@@ -503,14 +518,48 @@ export default function SettingsPage() {
               />
               Enable monthly 0.5-day accrual for new employees
             </label>
-            <button
-              type="button"
-              onClick={() => void saveCasualNewHireAccrualSettings()}
-              disabled={casualNewHireSaving}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:border-slate-300 disabled:opacity-60"
-            >
-              {casualNewHireSaving ? "Saving…" : "Save accrual settings"}
-            </button>
+
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Apply 0.5 day / month to</label>
+                <select
+                  value={casualNewHireTarget}
+                  onChange={(e) => setCasualNewHireTarget(e.target.value as "Casual" | "Annual" | "Both")}
+                  disabled={!casualNewHireHalfDayEnabled}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-400"
+                >
+                  <option value="Casual">Casual Leave</option>
+                  <option value="Annual">Annual Leave</option>
+                  <option value="Both">Both (Casual &amp; Annual)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Accrual duration (months)</label>
+                <select
+                  value={casualNewHireMonths}
+                  onChange={(e) => setCasualNewHireMonths(Number(e.target.value))}
+                  disabled={!casualNewHireHalfDayEnabled}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-400"
+                >
+                  <option value={0}>Until Date of Permanency (no month cap)</option>
+                  {Array.from({ length: 24 }, (_, idx) => idx + 1).map((m) => (
+                    <option key={m} value={m}>
+                      {m} {m === 1 ? "month" : "months"} (max {(m * 0.5).toFixed(1)} days)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void saveCasualNewHireAccrualSettings()}
+                disabled={casualNewHireSaving}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:border-slate-300 disabled:opacity-60"
+              >
+                {casualNewHireSaving ? "Saving…" : "Save accrual settings"}
+              </button>
+            </div>
           </div>
           {casualNewHireMsg ? (
             <p className="mt-2 text-xs text-slate-600">{casualNewHireMsg}</p>
