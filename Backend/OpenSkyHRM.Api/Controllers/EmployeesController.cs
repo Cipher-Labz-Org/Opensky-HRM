@@ -40,11 +40,12 @@ public class EmployeesController : ControllerBase
         [FromQuery] string? action = null,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
+        [FromQuery] bool includeSystem = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50)
     {
         var allowedIds = await PeopleAccessHelper.GetAllowedEmployeeIdsAsync(User, _db, "Read");
-        var result = await _employeeService.GetPeopleAuditTrailAsync(employeeId, search, allowedIds, page, pageSize, module, action, from, to);
+        var result = await _employeeService.GetPeopleAuditTrailAsync(employeeId, search, allowedIds, page, pageSize, module, action, from, to, includeSystem);
         return Ok(result);
     }
 

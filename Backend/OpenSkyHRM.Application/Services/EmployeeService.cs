@@ -813,7 +813,8 @@ public class EmployeeService : IEmployeeService
         string? module = null,
         string? action = null,
         DateTime? from = null,
-        DateTime? to = null)
+        DateTime? to = null,
+        bool includeSystem = false)
     {
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 50;
@@ -874,6 +875,13 @@ public class EmployeeService : IEmployeeService
 
         var query = _db.AuditLogs.AsNoTracking()
             .Where(a => !a.IsDeleted);
+
+        if (!includeSystem)
+        {
+            query = query.Where(a =>
+                (a.UserId != null && a.UserId != "") ||
+                (a.UserName != null && a.UserName != ""));
+        }
 
         if (!string.IsNullOrWhiteSpace(module) && !string.Equals(module.Trim(), "All", StringComparison.OrdinalIgnoreCase))
         {

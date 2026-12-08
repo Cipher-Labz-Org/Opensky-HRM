@@ -107,6 +107,11 @@ public sealed class PeopleHubAuditSaveChangesInterceptor : SaveChangesIntercepto
         var userId = _currentUser.UserId;
         var userName = _currentUser.UserName;
 
+        // Skip automated startup seeders / background maintenance jobs that have no signed-in user
+        // so the human Audit Trail is not flooded with "System" entries.
+        if (userId is null && string.IsNullOrWhiteSpace(userName))
+            return;
+
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
                      .ToList())

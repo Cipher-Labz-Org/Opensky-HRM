@@ -31,5 +31,6 @@ public interface IEmployeeService
         string? module = null,
         string? action = null,
         DateTime? from = null,
-        DateTime? to = null);
+        DateTime? to = null,
+        bool includeSystem = false);
 }

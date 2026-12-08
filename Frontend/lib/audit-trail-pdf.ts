@@ -29,9 +29,30 @@ export interface AuditTrailExportMeta {
   totalCount: number;
 }
 
+const ENTITY_LABELS: Record<string, string> = {
+  Employee: "Employee Profile",
+  AttendanceRecord: "Attendance Punch",
+  User: "User Login",
+  UserRole: "User Role Assignment",
+  SecurityRole: "Security Role",
+  RolePermissions: "Role Permissions",
+  UserAssignedLocation: "User Location Permission",
+  UserAssignedBusinessUnit: "User Business Unit Permission",
+  UserAssignedGrade: "User Grade Permission",
+  UserAssignedJobTitle: "User Job Title Permission",
+  UserAssignedCompanyProfile: "User Company Permission",
+  LeaveRequest: "Leave Request",
+  LeaveBalance: "Leave Balance",
+  EmployeeCompensation: "Employee Compensation",
+  SalaryRevision: "Salary Revision",
+  PayrollBatch: "Payroll Batch",
+  OnboardingTask: "Onboarding Task",
+  OffboardingTask: "Offboarding Task",
+  EmployeeAction: "Employee Action",
+};
+
 function friendlyEntityName(name: string): string {
-  if (name === "RolePermissions") return "Role Permissions";
-  return name.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return ENTITY_LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
 function buildFilterSummary(meta: AuditTrailExportMeta): string {
