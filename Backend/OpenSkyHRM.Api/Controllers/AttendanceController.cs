@@ -84,7 +84,7 @@ public partial class AttendanceController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateAttendanceRecordDto dto)
     {
-        if (!await ModuleRbacHelper.CanAccessEmployeeAsync(User, _db, dto.EmployeeId, "Attendance", "Update"))
+        if (!await ModuleRbacHelper.CanAccessEmployeeAsync(User, _db, dto.EmployeeId, "Attendance", "Create"))
             return Forbid();
         var result = await _attendanceService.CreateAsync(dto);
         return CreatedAtAction(nameof(GetAttendance), new { id = result.Id }, result);
@@ -106,7 +106,7 @@ public partial class AttendanceController : ControllerBase
     {
         var record = await _db.Set<AttendanceRecord>().AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
         if (record == null) return NotFound();
-        if (!await ModuleRbacHelper.CanAccessEmployeeAsync(User, _db, record.EmployeeId, "Attendance", "Update"))
+        if (!await ModuleRbacHelper.CanAccessEmployeeAsync(User, _db, record.EmployeeId, "Attendance", "Delete"))
             return Forbid();
         var ok = await _attendanceService.DeleteAsync(id);
         return ok ? NoContent() : NotFound();
@@ -405,6 +405,8 @@ public partial class AttendanceController : ControllerBase
     [HttpPost("places")]
     public async Task<IActionResult> CreatePlace([FromBody] CreateAttendancePlaceDto dto)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Create") != "All")
+            return Forbid();
         try
         {
             return Ok(await _attendancePlaceService.CreateAsync(dto));
@@ -422,6 +424,8 @@ public partial class AttendanceController : ControllerBase
     [HttpPut("places/{id:guid}")]
     public async Task<IActionResult> UpdatePlace(Guid id, [FromBody] UpdateAttendancePlaceDto dto)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Update") != "All")
+            return Forbid();
         try
         {
             var place = await _attendancePlaceService.UpdateAsync(id, dto);
@@ -440,6 +444,8 @@ public partial class AttendanceController : ControllerBase
     [HttpDelete("places/{id:guid}")]
     public async Task<IActionResult> DeletePlace(Guid id)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Delete") != "All")
+            return Forbid();
         var ok = await _attendancePlaceService.DeleteAsync(id);
         return ok ? NoContent() : NotFound();
     }
@@ -557,7 +563,7 @@ public partial class AttendanceController : ControllerBase
         var dimensionIds = await PeopleAccessHelper.GetDimensionFilteredEmployeeIdsAsync(User, _db);
         var hrCanOverride = PeopleAccessHelper.CanOverrideOvertimeApproval(User);
 
-        var attendanceScope = ModuleRbacHelper.ResolveScope(User, "Attendance", "Read");
+        var attendanceScope = await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Read");
         var effectiveScope = attendanceScope;
 
         if (!teamOnly && effectiveScope == "All")

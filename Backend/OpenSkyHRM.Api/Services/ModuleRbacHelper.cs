@@ -1,11 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using OpenSkyHRM.Application.Common;
 using OpenSkyHRM.Persistence;
 
 namespace OpenSkyHRM.Api.Services;
 
 /// <summary>
-/// Resolves Own / Team / All employee access from JWT permissions for any RBAC module.
+/// Resolves Own / Team / All employee access from role permissions for any RBAC module.
 /// Team = full reporting subtree (<see cref="ReportingChain"/>), consistent with People Hub.
 /// </summary>
 public static class ModuleRbacHelper
@@ -22,13 +24,93 @@ public static class ModuleRbacHelper
             .Select(s => s!)
             .ToList();
 
-        if (scopes.Any(s => s.Equals("All", StringComparison.OrdinalIgnoreCase)))
-            return "All";
-        if (scopes.Any(s => s.Equals("Team", StringComparison.OrdinalIgnoreCase)))
-            return "Team";
-        if (scopes.Any(s => s.Equals("Own", StringComparison.OrdinalIgnoreCase)))
-            return "Own";
+        return HighestScope(scopes);
+    }
 
+    /// <summary>
+    /// Resolves the highest scope (<c>All</c> / <c>Team</c> / <c>Own</c> / <c>None</c>) from the user's
+    /// live roles and permissions in the database so role edits take effect immediately without waiting
+    /// for existing JWTs to expire. Falls back to JWT claims only when no DB roles are resolved.
+    /// </summary>
+    public static async Task<string> ResolveScopeFromDatabaseAsync(
+        ClaimsPrincipal user,
+        AppDbContext db,
+        string module,
+        string action = "Read")
+    {
+        if (UserHasRole(user, "ADMIN"))
+            return "All";
+
+        var roleIds = new HashSet<Guid>();
+
+        var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? user.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? user.FindFirstValue("sub");
+        if (Guid.TryParse(userIdStr, out var userId))
+        {
+            var assigned = await db.UserRoles.AsNoTracking()
+                .Where(ur => ur.UserId == userId && !ur.IsDeleted)
+                .Select(ur => ur.RoleId)
+                .ToListAsync();
+            foreach (var id in assigned)
+                roleIds.Add(id);
+        }
+
+        if (roleIds.Count == 0)
+        {
+            var roleCodes = user.FindAll(ClaimTypes.Role)
+                .Concat(user.FindAll("role"))
+                .Select(c => c.Value.Trim())
+                .Where(v => !string.IsNullOrEmpty(v))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            if (roleCodes.Count > 0)
+            {
+                var roles = await db.SecurityRoles.AsNoTracking()
+                    .Where(r => !r.IsDeleted)
+                    .Select(r => new { r.Id, r.Code, r.Name })
+                    .ToListAsync();
+                foreach (var role in roles)
+                {
+                    if (roleCodes.Contains(role.Code) || roleCodes.Contains(role.Name))
+                        roleIds.Add(role.Id);
+                }
+            }
+        }
+
+        if (roleIds.Count == 0)
+            return ResolveScope(user, module, action);
+
+        var codes = await db.SecurityRoles.AsNoTracking()
+            .Where(r => !r.IsDeleted && roleIds.Contains(r.Id))
+            .Select(r => r.Code)
+            .ToListAsync();
+        if (codes.Any(c => c.Equals("ADMIN", StringComparison.OrdinalIgnoreCase)
+            || c.Equals("Admin", StringComparison.OrdinalIgnoreCase)))
+            return "All";
+
+        var dbScopes = await db.Permissions.AsNoTracking()
+            .Where(p => !p.IsDeleted && roleIds.Contains(p.RoleId))
+            .Select(p => new { p.Module, p.Action, p.Scope })
+            .ToListAsync();
+
+        var matched = dbScopes
+            .Where(p => p.Module.Equals(module, StringComparison.OrdinalIgnoreCase)
+                && p.Action.Equals(action, StringComparison.OrdinalIgnoreCase))
+            .Select(p => string.IsNullOrWhiteSpace(p.Scope) ? "All" : p.Scope);
+
+        return HighestScope(matched);
+    }
+
+    private static string HighestScope(IEnumerable<string> scopes)
+    {
+        var list = scopes.ToList();
+        if (list.Any(s => s.Equals("All", StringComparison.OrdinalIgnoreCase)))
+            return "All";
+        if (list.Any(s => s.Equals("Team", StringComparison.OrdinalIgnoreCase)))
+            return "Team";
+        if (list.Any(s => s.Equals("Own", StringComparison.OrdinalIgnoreCase)))
+            return "Own";
         return "None";
     }
 
@@ -46,7 +128,7 @@ public static class ModuleRbacHelper
             return PeopleAccessHelper.IntersectEmployeeScopes(null, adminDim);
         }
 
-        var scope = ResolveScope(user, module, action);
+        var scope = await ResolveScopeFromDatabaseAsync(user, db, module, action);
         if (scope == "None")
             return Array.Empty<Guid>();
 
@@ -78,12 +160,6 @@ public static class ModuleRbacHelper
         string module,
         string action = "Read")
     {
-        var ownId = await PeopleAccessHelper.ResolveOwnEmployeeIdAsync(user, db);
-        if (ownId == employeeId
-            && (string.Equals(action, "Read", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(action, "Create", StringComparison.OrdinalIgnoreCase)))
-            return true;
-
         var allowedIds = await GetAllowedEmployeeIdsAsync(user, db, module, action);
         if (allowedIds == null)
             return true;

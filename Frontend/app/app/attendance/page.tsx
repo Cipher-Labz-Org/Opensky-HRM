@@ -24,6 +24,7 @@ import { formatLocalDateToIso, applyFromDateInRange, applyToDateInRange, isValid
 import { DonutMixChart, formatInt, HorizontalCompareBars, WeeklyActivityBars } from "@/lib/workspace-charts";
 import { useApplyFilter } from "@/lib/use-apply-filter";
 import { usePeopleScopedLookups } from "@/lib/people-scope-filters";
+import { useAuth } from "@/contexts/auth-context";
 
 // ──────────────────────────── Tabs ────────────────────────────
 
@@ -503,6 +504,11 @@ function importedAttendanceDateRange(result: AttendanceImportUploadResult): { fr
 // ──────────────────────────── Page ────────────────────────────
 
 export default function AttendancePage() {
+  const { isAdmin, hasPermission } = useAuth();
+  const canCreateAttendance = isAdmin || hasPermission("Attendance", "Create");
+  const canUpdateAttendance = isAdmin || hasPermission("Attendance", "Update");
+  const canDeleteAttendance = isAdmin || hasPermission("Attendance", "Delete");
+
   const [pageTab, setPageTab] = useState<PageTab>("dashboard");
   const [showCreate, setShowCreate] = useState(false);
   const [dashRefresh, setDashRefresh] = useState(0);
@@ -528,27 +534,54 @@ export default function AttendancePage() {
         ))}
       </div>
 
-      <CreateAttendanceModal
-        open={showCreate}
-        onClose={() => setShowCreate(false)}
-        onCreated={() => {
-          setShowCreate(false);
-          setDashRefresh((k) => k + 1);
-        }}
-      />
+      {canCreateAttendance && (
+        <CreateAttendanceModal
+          open={showCreate}
+          onClose={() => setShowCreate(false)}
+          onCreated={() => {
+            setShowCreate(false);
+            setDashRefresh((k) => k + 1);
+          }}
+        />
+      )}
 
       {pageTab === "dashboard" && (
         <DashboardTab
           key={dashRefresh}
           onOpenTab={setPageTab}
+          canCreate={canCreateAttendance}
           onLogAttendance={() => setShowCreate(true)}
         />
       )}
 
-      {pageTab === "shifts" && <ShiftsTab />}
-      {pageTab === "roster" && <RosterTab />}
-      {pageTab === "attendance" && <AttendanceListTab />}
-      {pageTab === "devices" && <DevicesTab />}
+      {pageTab === "shifts" && (
+        <ShiftsTab
+          canCreate={canCreateAttendance}
+          canUpdate={canUpdateAttendance}
+          canDelete={canDeleteAttendance}
+        />
+      )}
+      {pageTab === "roster" && (
+        <RosterTab
+          canCreate={canCreateAttendance}
+          canUpdate={canUpdateAttendance}
+          canDelete={canDeleteAttendance}
+        />
+      )}
+      {pageTab === "attendance" && (
+        <AttendanceListTab
+          canCreate={canCreateAttendance}
+          canUpdate={canUpdateAttendance}
+          canDelete={canDeleteAttendance}
+        />
+      )}
+      {pageTab === "devices" && (
+        <DevicesTab
+          canCreate={canCreateAttendance}
+          canUpdate={canUpdateAttendance}
+          canDelete={canDeleteAttendance}
+        />
+      )}
       {pageTab === "ot-nopay" && <OtNopayPanel />}
     </>
   );
@@ -602,9 +635,11 @@ async function loadTodaySummary(
 
 function DashboardTab({
   onOpenTab,
+  canCreate,
   onLogAttendance,
 }: {
   onOpenTab: (tab: PageTab) => void;
+  canCreate: boolean;
   onLogAttendance: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -819,9 +854,11 @@ function DashboardTab({
               >
                 Full log
               </Button>
-              <Button className="min-h-0 rounded-lg px-3 py-1.5 text-xs" onClick={onLogAttendance}>
-                + Log attendance
-              </Button>
+              {canCreate && (
+                <Button className="min-h-0 rounded-lg px-3 py-1.5 text-xs" onClick={onLogAttendance}>
+                  + Log attendance
+                </Button>
+              )}
             </div>
           </div>
           {timelineItems.length === 0 ? (
@@ -904,7 +941,15 @@ interface AttendanceRecord {
   longitude: number | null;
 }
 
-function AttendanceListTab() {
+function AttendanceListTab({
+  canCreate,
+  canUpdate,
+  canDelete,
+}: {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}) {
   const { filterLocations } = usePeopleScopedLookups();
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -1257,10 +1302,14 @@ function AttendanceListTab() {
               {refreshing ? " · syncing…" : " · auto 30s"}
             </span>
           )}
-          <Button variant="secondary" className="shrink-0" onClick={() => setShowImport(true)}>
-            Import Excel
-          </Button>
-          <Button className="shrink-0" onClick={() => setShowCreate(true)}>+ Log Attendance</Button>
+          {(canCreate || canUpdate) && (
+            <Button variant="secondary" className="shrink-0" onClick={() => setShowImport(true)}>
+              Import Excel
+            </Button>
+          )}
+          {canCreate && (
+            <Button className="shrink-0" onClick={() => setShowCreate(true)}>+ Log Attendance</Button>
+          )}
         </div>
       </div>
 
@@ -1386,12 +1435,14 @@ function AttendanceListTab() {
                 <AttendanceSortHeader label="Source" sortKey="source" activeKey={sortBy} asc={sortAsc} onSort={handleSortColumn} />
                 <AttendanceSortHeader label="Shift" sortKey="shift" activeKey={sortBy} asc={sortAsc} onSort={handleSortColumn} />
                 <th className="px-3 py-2.5 font-semibold text-slate-600">Flags</th>
-                <th className="px-3 py-2.5 font-semibold text-slate-600">Actions</th>
+                {(canUpdate || canDelete) && (
+                  <th className="px-3 py-2.5 font-semibold text-slate-600">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className={`divide-y divide-slate-100 ${refreshing ? "opacity-80" : ""}`}>
-              {loading && <tr><td colSpan={isSingleEmployeeView ? 9 : 10} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>}
-              {!loading && records.length === 0 && <tr><td colSpan={isSingleEmployeeView ? 9 : 10} className="px-4 py-8 text-center text-slate-400">No attendance records found.</td></tr>}
+              {loading && <tr><td colSpan={(isSingleEmployeeView ? 8 : 9) + (canUpdate || canDelete ? 1 : 0)} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>}
+              {!loading && records.length === 0 && <tr><td colSpan={(isSingleEmployeeView ? 8 : 9) + (canUpdate || canDelete ? 1 : 0)} className="px-4 py-8 text-center text-slate-400">No attendance records found.</td></tr>}
               {!loading && displayRecords.map((r) => (
                 <tr key={r.id && r.id !== "00000000-0000-0000-0000-000000000000" ? String(r.id) : `${r.employeeId}-${r.date}`} className="hover:bg-slate-50/50">
                   {!isSingleEmployeeView && (
@@ -1420,16 +1471,22 @@ function AttendanceListTab() {
                       {!r.isOnLeave && !r.isLate && !r.isEarlyDeparture && !r.isShortHours && "—"}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
-                    {r.id && r.id !== "00000000-0000-0000-0000-000000000000" ? (
-                      <div className="flex gap-1">
-                        <button type="button" onClick={() => openEdit(r)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
-                        <button type="button" onClick={() => handleDelete(r)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Del</button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-slate-400">—</span>
-                    )}
-                  </td>
+                  {(canUpdate || canDelete) && (
+                    <td className="px-3 py-2.5">
+                      {r.id && r.id !== "00000000-0000-0000-0000-000000000000" ? (
+                        <div className="flex gap-1">
+                          {canUpdate && (
+                            <button type="button" onClick={() => openEdit(r)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
+                          )}
+                          {canDelete && (
+                            <button type="button" onClick={() => handleDelete(r)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Del</button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1520,7 +1577,15 @@ interface ImportBatch {
   deviceName: string | null;
 }
 
-function DevicesTab() {
+function DevicesTab({
+  canCreate,
+  canUpdate,
+  canDelete,
+}: {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}) {
   const [devices, setDevices] = useState<BiometricDevice[]>([]);
   const [history, setHistory] = useState<ImportBatch[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1609,8 +1674,12 @@ function DevicesTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-700">Biometric Devices</h2>
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => { setImportModal(true); setImportResult(null); setImportData(""); }}>Import Punches</Button>
-          <Button onClick={() => { setEditingDevice(null); setDeviceModal(true); }}>+ Add Device</Button>
+          {(canCreate || canUpdate) && (
+            <Button variant="secondary" onClick={() => { setImportModal(true); setImportResult(null); setImportData(""); }}>Import Punches</Button>
+          )}
+          {canCreate && (
+            <Button onClick={() => { setEditingDevice(null); setDeviceModal(true); }}>+ Add Device</Button>
+          )}
         </div>
       </div>
 
@@ -1624,10 +1693,10 @@ function DevicesTab() {
               <th className="px-4 py-2.5 font-semibold text-slate-600">Type</th>
               <th className="px-4 py-2.5 font-semibold text-slate-600">Active</th>
               <th className="px-4 py-2.5 font-semibold text-slate-600">Last Sync</th>
-              <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>
+              {(canUpdate || canDelete) && <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {devices.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">No devices registered.</td></tr>}
+              {devices.length === 0 && <tr><td colSpan={canUpdate || canDelete ? 7 : 6} className="px-4 py-8 text-center text-slate-400">No devices registered.</td></tr>}
               {devices.map((d) => (
                 <tr key={d.id} className="hover:bg-slate-50/50">
                   <td className="px-4 py-3 font-medium text-slate-700">{d.name}</td>
@@ -1636,12 +1705,18 @@ function DevicesTab() {
                   <td className="px-4 py-3 text-slate-600">{d.deviceType}</td>
                   <td className="px-4 py-3">{d.isActive ? <span className="text-green-600">Active</span> : <span className="text-slate-400">Inactive</span>}</td>
                   <td className="px-4 py-3 text-slate-500 text-xs">{d.lastSyncAt ? formatDateTime(d.lastSyncAt) : "Never"}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => { setEditingDevice(d); setDeviceModal(true); }} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
-                      <button type="button" onClick={() => deleteDevice(d)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Delete</button>
-                    </div>
-                  </td>
+                  {(canUpdate || canDelete) && (
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2">
+                        {canUpdate && (
+                          <button type="button" onClick={() => { setEditingDevice(d); setDeviceModal(true); }} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
+                        )}
+                        {canDelete && (
+                          <button type="button" onClick={() => deleteDevice(d)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Delete</button>
+                        )}
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1755,7 +1830,15 @@ function DevicesTab() {
 
 // ──────────────────────────── Shifts Tab ────────────────────────────
 
-function ShiftsTab() {
+function ShiftsTab({
+  canCreate,
+  canUpdate,
+  canDelete,
+}: {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}) {
   const [items, setItems] = useState<ShiftItem[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<ShiftItem | null>(null);
@@ -1983,7 +2066,7 @@ function ShiftsTab() {
           <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} className="h-4 w-4 rounded border-slate-300" />
           Include inactive
         </label>
-        <Button onClick={openAdd}>+ Add Shift</Button>
+        {canCreate && <Button onClick={openAdd}>+ Add Shift</Button>}
       </div>
       <InlinePageAlert message={error} />
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -2001,10 +2084,10 @@ function ShiftsTab() {
               <th className="px-4 py-2.5 font-semibold text-slate-600">Break</th>
               <th className="px-4 py-2.5 font-semibold text-slate-600">Grace</th>
               <th className="px-4 py-2.5 font-semibold text-slate-600">Active</th>
-              <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>
+              {(canUpdate || canDelete) && <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {items.length === 0 && <tr><td colSpan={9} className="px-6 py-8 text-center text-slate-400">No shifts defined. Add a shift to get started.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={canUpdate || canDelete ? 9 : 8} className="px-6 py-8 text-center text-slate-400">No shifts defined. Add a shift to get started.</td></tr>}
               {itemsPager.pageItems.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50/50">
                   <td className="px-6 py-3 font-medium text-slate-700">{s.name}</td>
@@ -2036,12 +2119,18 @@ function ShiftsTab() {
                     <span className="ml-2">Early: {s.earlyDepartureGraceMinutes}m</span>
                   </td>
                   <td className="px-4 py-3">{s.isActive ? <span className="text-green-600">Active</span> : <span className="text-slate-400">Inactive</span>}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => openEdit(s)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
-                      <button type="button" onClick={() => handleDelete(s)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Delete</button>
-                    </div>
-                  </td>
+                  {(canUpdate || canDelete) && (
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2">
+                        {canUpdate && (
+                          <button type="button" onClick={() => openEdit(s)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
+                        )}
+                        {canDelete && (
+                          <button type="button" onClick={() => handleDelete(s)} className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100">Delete</button>
+                        )}
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -2572,7 +2661,15 @@ interface RosterAssignmentItem {
   notes: string | null;
 }
 
-function RosterTab() {
+function RosterTab({
+  canCreate,
+  canUpdate,
+  canDelete,
+}: {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}) {
   const [assignments, setAssignments] = useState<RosterAssignmentItem[]>([]);
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeLookup[]>([]);
@@ -2992,7 +3089,7 @@ function RosterTab() {
       <InlinePageAlert message={successMsg} variant="success" />
 
       <div className="space-y-4">
-        <Button onClick={() => openBulkModal()}>+ Assign roster</Button>
+        {canCreate && <Button onClick={() => openBulkModal()}>+ Assign roster</Button>}
         <p className="text-xs text-slate-500">Date ranges must not overlap for the same employee.</p>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex min-w-0 items-center gap-2">
@@ -3028,10 +3125,10 @@ function RosterTab() {
                 <th className="px-4 py-2.5 font-semibold text-slate-600">From</th>
                 <th className="px-4 py-2.5 font-semibold text-slate-600">To</th>
                 <th className="px-4 py-2.5 font-semibold text-slate-600">Notes</th>
-                <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>
+                {(canUpdate || canDelete) && <th className="px-4 py-2.5 font-semibold text-slate-600">Actions</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredAssignments.length === 0 && <tr><td colSpan={8} className="px-6 py-8 text-center text-slate-400">No assignments yet.</td></tr>}
+                {filteredAssignments.length === 0 && <tr><td colSpan={canUpdate || canDelete ? 8 : 7} className="px-6 py-8 text-center text-slate-400">No assignments yet.</td></tr>}
                 {filteredAssignments.map((a) => {
                   const emp = employees.find((e) => e.id === a.employeeId);
                   return (
@@ -3051,19 +3148,25 @@ function RosterTab() {
                       <td className="px-4 py-3 text-slate-600">{dateOnlyForInput(a.effectiveFrom)}</td>
                       <td className="px-4 py-3 text-slate-600">{a.effectiveTo ? dateOnlyForInput(a.effectiveTo) : "—"}</td>
                       <td className="px-4 py-3 text-slate-600 max-w-[200px] truncate" title={a.notes ?? undefined}>{a.notes ?? "—"}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex gap-2">
-                          <button type="button" onClick={() => openAssignEdit(a)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
-                          <button
-                            type="button"
-                            disabled={removingId === a.id}
-                            onClick={() => void deleteAssignment(a)}
-                            className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
-                          >
-                            {removingId === a.id ? "Removing…" : "Remove"}
-                          </button>
-                        </div>
-                      </td>
+                      {(canUpdate || canDelete) && (
+                        <td className="px-4 py-3">
+                          <div className="flex gap-2">
+                            {canUpdate && (
+                              <button type="button" onClick={() => openAssignEdit(a)} className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100">Edit</button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                disabled={removingId === a.id}
+                                onClick={() => void deleteAssignment(a)}
+                                className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                {removingId === a.id ? "Removing…" : "Remove"}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

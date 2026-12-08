@@ -1408,11 +1408,18 @@ export default function EmployeeDetailPage() {
   const [cashPaymentSaving, setCashPaymentSaving] = useState(false);
 
   useEffect(() => {
-    setPdFullName([pdFirstName, pdMiddleName, pdLastName].filter(Boolean).join(" "));
+    const first = pdFirstName.trim();
+    const middle = pdMiddleName.trim();
+    const last = pdLastName.trim();
+    setPdFullName([first, middle, last].filter(Boolean).join(" "));
     const parts: string[] = [];
-    if (pdFirstName) parts.push(pdFirstName.charAt(0).toUpperCase() + ".");
-    if (pdMiddleName) parts.push(pdMiddleName.charAt(0).toUpperCase() + ".");
-    if (pdLastName) parts.push(pdLastName);
+    for (const word of first.split(/\s+/).filter(Boolean)) {
+      parts.push(word.charAt(0).toUpperCase() + ".");
+    }
+    for (const word of middle.split(/\s+/).filter(Boolean)) {
+      parts.push(word.charAt(0).toUpperCase() + ".");
+    }
+    if (last) parts.push(last);
     setPdNameWithInitials(parts.join(" "));
   }, [pdFirstName, pdMiddleName, pdLastName]);
 

@@ -68,10 +68,9 @@ public static class SecurityRolesSeeder
             BuildEmployeePermissions(),
             cancellationToken);
 
+        // Only keep ADMIN complete on startup; do not re-add permissions that admins
+        // explicitly unchecked on HR_MANAGER, SUPERVISOR, or EMPLOYEE.
         await EnsureRoleHasPermissionsAsync(context, "ADMIN", BuildAllActionsAllScope(AllModules), cancellationToken);
-        await EnsureRoleHasPermissionsAsync(context, "HR_MANAGER", BuildAllActionsAllScope(HrManagerModules), cancellationToken);
-        await EnsureRoleHasPermissionsAsync(context, "SUPERVISOR", BuildSupervisorPermissions(), cancellationToken);
-        await EnsureRoleHasPermissionsAsync(context, "EMPLOYEE", BuildEmployeePermissions(), cancellationToken);
         await EnsureSidebarChildPermissionsAsync(context, cancellationToken);
     }
 

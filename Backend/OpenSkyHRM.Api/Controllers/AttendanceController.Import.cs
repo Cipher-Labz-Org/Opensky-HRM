@@ -95,7 +95,10 @@ public partial class AttendanceController
             }
         }
 
+        var allowedCreateIds = await ModuleRbacHelper.GetAllowedEmployeeIdsAsync(User, _db, "Attendance", "Create");
         var allowedUpdateIds = await ModuleRbacHelper.GetAllowedEmployeeIdsAsync(User, _db, "Attendance", "Update");
+        if (allowedCreateIds is { Count: 0 } && allowedUpdateIds is { Count: 0 })
+            return Forbid();
 
         var results = new List<AttendanceImportRowResult>();
         var created = 0;
@@ -176,14 +179,9 @@ public partial class AttendanceController
                 continue;
             }
 
-            if (allowedUpdateIds != null && !allowedUpdateIds.Contains(employee.Id))
-            {
-                skipped++;
-                results.Add(new AttendanceImportRowResult(r, empLabel, date, "Skipped", ["You do not have permission to update this employee."]));
-                continue;
-            }
-
-            if (!await ModuleRbacHelper.CanAccessEmployeeAsync(User, _db, employee.Id, "Attendance", "Update"))
+            var canCreateEmployee = allowedCreateIds == null || allowedCreateIds.Contains(employee.Id);
+            var canUpdateEmployee = allowedUpdateIds == null || allowedUpdateIds.Contains(employee.Id);
+            if (!canCreateEmployee && !canUpdateEmployee)
             {
                 skipped++;
                 results.Add(new AttendanceImportRowResult(r, empLabel, date, "Skipped", ["You do not have permission to update this employee."]));
@@ -226,6 +224,12 @@ public partial class AttendanceController
 
             if (existing is not null)
             {
+                if (!canUpdateEmployee)
+                {
+                    skipped++;
+                    results.Add(new AttendanceImportRowResult(r, empLabel, day, "Skipped", ["You do not have permission to update attendance for this employee."]));
+                    continue;
+                }
                 existing.Date = day;
                 if (punchInCol is not null) existing.PunchIn = punchIn;
                 if (punchOutCol is not null) existing.PunchOut = punchOut;
@@ -245,6 +249,12 @@ public partial class AttendanceController
             }
             else
             {
+                if (!canCreateEmployee)
+                {
+                    skipped++;
+                    results.Add(new AttendanceImportRowResult(r, empLabel, day, "Skipped", ["You do not have permission to create attendance for this employee."]));
+                    continue;
+                }
                 _db.Set<AttendanceRecord>().Add(new AttendanceRecord
                 {
                     EmployeeId = employee.Id,

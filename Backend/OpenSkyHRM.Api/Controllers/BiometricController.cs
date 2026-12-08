@@ -1,9 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OpenSkyHRM.Api.Filters;
+using OpenSkyHRM.Api.Services;
 using OpenSkyHRM.Application.DTOs.TimeAttendance;
 using OpenSkyHRM.Application.Interfaces;
-
-using OpenSkyHRM.Api.Filters;
+using OpenSkyHRM.Persistence;
 
 namespace OpenSkyHRM.Api.Controllers;
 
@@ -14,19 +15,27 @@ namespace OpenSkyHRM.Api.Controllers;
 public class BiometricController : ControllerBase
 {
     private readonly IBiometricService _service;
+    private readonly AppDbContext _db;
 
-    public BiometricController(IBiometricService service)
+    public BiometricController(IBiometricService service, AppDbContext db)
     {
         _service = service;
+        _db = db;
     }
 
     [HttpGet("devices")]
-    public async Task<IActionResult> GetDevices() =>
-        Ok(await _service.GetAllDevicesAsync());
+    public async Task<IActionResult> GetDevices()
+    {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Read") == "None")
+            return Forbid();
+        return Ok(await _service.GetAllDevicesAsync());
+    }
 
     [HttpGet("devices/{id:guid}")]
     public async Task<IActionResult> GetDevice(Guid id)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Read") == "None")
+            return Forbid();
         var device = await _service.GetDeviceByIdAsync(id);
         return device == null ? NotFound() : Ok(device);
     }
@@ -34,6 +43,8 @@ public class BiometricController : ControllerBase
     [HttpPost("devices")]
     public async Task<IActionResult> CreateDevice([FromBody] CreateBiometricDeviceDto dto)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Create") != "All")
+            return Forbid();
         var result = await _service.CreateDeviceAsync(dto);
         return CreatedAtAction(nameof(GetDevice), new { id = result.Id }, result);
     }
@@ -41,6 +52,8 @@ public class BiometricController : ControllerBase
     [HttpPut("devices/{id:guid}")]
     public async Task<IActionResult> UpdateDevice(Guid id, [FromBody] UpdateBiometricDeviceDto dto)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Update") != "All")
+            return Forbid();
         var result = await _service.UpdateDeviceAsync(id, dto);
         return result == null ? NotFound() : Ok(result);
     }
@@ -48,6 +61,8 @@ public class BiometricController : ControllerBase
     [HttpDelete("devices/{id:guid}")]
     public async Task<IActionResult> DeleteDevice(Guid id)
     {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Delete") != "All")
+            return Forbid();
         var ok = await _service.DeleteDeviceAsync(id);
         return ok ? NoContent() : NotFound();
     }
@@ -55,6 +70,10 @@ public class BiometricController : ControllerBase
     [HttpPost("import")]
     public async Task<IActionResult> ImportPunches([FromBody] ImportPunchesRequest request)
     {
+        var canCreate = await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Create") == "All";
+        var canUpdate = await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Update") == "All";
+        if (!canCreate && !canUpdate)
+            return Forbid();
         try
         {
             var result = await _service.ImportPunchesAsync(request.DeviceId, request.FileName, request.Rows);
@@ -67,8 +86,12 @@ public class BiometricController : ControllerBase
     }
 
     [HttpGet("import-history")]
-    public async Task<IActionResult> GetImportHistory([FromQuery] Guid? deviceId = null) =>
-        Ok(await _service.GetImportHistoryAsync(deviceId));
+    public async Task<IActionResult> GetImportHistory([FromQuery] Guid? deviceId = null)
+    {
+        if (await ModuleRbacHelper.ResolveScopeFromDatabaseAsync(User, _db, "Attendance", "Read") == "None")
+            return Forbid();
+        return Ok(await _service.GetImportHistoryAsync(deviceId));
+    }
 }
 
 public class ImportPunchesRequest
