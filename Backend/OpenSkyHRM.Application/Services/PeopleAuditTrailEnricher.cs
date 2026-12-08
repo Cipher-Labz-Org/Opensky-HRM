@@ -10,11 +10,36 @@ using OpenSkyHRM.Persistence;
 namespace OpenSkyHRM.Application.Services;
 
 /// <summary>
-/// Resolves FK GUIDs in stored audit JSON and builds readable before/after rows for the People Hub trail.
+/// Resolves FK GUIDs, actual acting user name + role, exact punch-in times, and readable before/after rows for the audit trail.
 /// </summary>
 public static class PeopleAuditTrailEnricher
 {
     private static readonly Regex InsertSpaceBeforeCaps = new("(\\B[A-Z])", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> DateOnlyProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Date",
+        "DateOfBirth",
+        "HireDate",
+        "TerminationDate",
+        "EffectiveDate",
+        "StartDate",
+        "EndDate",
+        "FromDate",
+        "ToDate",
+        "DueDate",
+        "IssueDate",
+        "ExpiryDate",
+    };
+
+    private static readonly HashSet<string> ExactTimeProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PunchIn",
+        "PunchOut",
+        "Timestamp",
+        "CreatedAt",
+        "LastLoginAt",
+    };
 
     public static async Task EnrichAsync(IList<PeopleAuditLogEntryDto> items, AppDbContext db, CancellationToken cancellationToken = default)
     {
@@ -29,7 +54,12 @@ public static class PeopleAuditTrailEnricher
 
         var lookups = await BuildLookupsAsync(db, buckets, cancellationToken);
 
-        var subjectIds = items.Where(i => i.SubjectEmployeeId.HasValue).Select(i => i.SubjectEmployeeId!.Value).Distinct().ToList();
+        // Resolve subject employees
+        var subjectIds = items
+            .Where(i => i.SubjectEmployeeId.HasValue)
+            .Select(i => i.SubjectEmployeeId!.Value)
+            .Distinct()
+            .ToList();
         Dictionary<Guid, string> empLabels = new();
         if (subjectIds.Count > 0)
         {
@@ -41,14 +71,184 @@ public static class PeopleAuditTrailEnricher
                     cancellationToken);
         }
 
+        // Resolve acting users (By column: role + actual user name)
+        var actorUserIds = new HashSet<Guid>();
+        var actorUserNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (Guid.TryParse(item.UserId, out var uid))
+                actorUserIds.Add(uid);
+            else if (!string.IsNullOrWhiteSpace(item.UserName))
+                actorUserNames.Add(item.UserName.Trim().ToLowerInvariant());
+        }
+
+        var userInfoById = new Dictionary<Guid, (string Name, string? Role, string Display, string Username)>();
+        var userInfoByUsername = new Dictionary<string, (string Name, string? Role, string Display, string Username)>(StringComparer.OrdinalIgnoreCase);
+
+        if (actorUserIds.Count > 0 || actorUserNames.Count > 0)
+        {
+            var users = await db.Users.AsNoTracking()
+                .Include(u => u.Employee)
+                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .Where(u => actorUserIds.Contains(u.Id)
+                            || (actorUserNames.Count > 0 && actorUserNames.Contains(u.Username.ToLower())))
+                .ToListAsync(cancellationToken);
+
+            foreach (var u in users)
+            {
+                var employeeFullName = u.Employee != null
+                    ? $"{u.Employee.FirstName} {u.Employee.LastName}".Trim()
+                    : null;
+                var actualName = !string.IsNullOrWhiteSpace(employeeFullName)
+                    ? employeeFullName
+                    : u.Username;
+
+                var roleNames = u.UserRoles
+                    .Where(ur => !ur.IsDeleted && ur.Role != null && !ur.Role.IsDeleted)
+                    .Select(ur => ur.Role!.Name)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var roleDisplay = roleNames.Count > 0 ? string.Join(", ", roleNames) : null;
+
+                var display = !string.IsNullOrWhiteSpace(roleDisplay)
+                    ? $"{roleDisplay} · {actualName}"
+                    : actualName;
+
+                var tuple = (actualName, roleDisplay, display, u.Username);
+                userInfoById[u.Id] = tuple;
+                if (!string.IsNullOrWhiteSpace(u.Username))
+                    userInfoByUsername[u.Username] = tuple;
+            }
+        }
+
         foreach (var item in items)
         {
             if (item.SubjectEmployeeId.HasValue && empLabels.TryGetValue(item.SubjectEmployeeId.Value, out var label))
                 item.SubjectEmployeeLabel = label;
 
+            if (Guid.TryParse(item.UserId, out var uid) && userInfoById.TryGetValue(uid, out var infoById))
+            {
+                item.PerformedByName = infoById.Name;
+                item.PerformedByRole = infoById.Role;
+                item.PerformedByDisplay = infoById.Display;
+            }
+            else if (!string.IsNullOrWhiteSpace(item.UserName) && userInfoByUsername.TryGetValue(item.UserName.Trim(), out var infoByName))
+            {
+                item.PerformedByName = infoByName.Name;
+                item.PerformedByRole = infoByName.Role;
+                item.PerformedByDisplay = infoByName.Display;
+            }
+            else if (!string.IsNullOrWhiteSpace(item.UserName))
+            {
+                item.PerformedByName = item.UserName;
+                item.PerformedByDisplay = item.UserName;
+            }
+            else
+            {
+                item.PerformedByName = "System";
+                item.PerformedByDisplay = "System";
+            }
+
             item.Changes = BuildChangeRows(item.EntityName, item.Action, item.OldValues, item.NewValues, lookups);
+            item.PunchInTime = ExtractPunchInTime(item.EntityName, item.OldValues, item.NewValues);
+            item.Summary = BuildSummary(item);
         }
     }
+
+    private static string? ExtractPunchInTime(string entityName, string? oldJson, string? newJson)
+    {
+        if (!string.Equals(entityName, nameof(AttendanceRecord), StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var newO = ParseJsonObject(newJson);
+        if (newO != null && newO.TryGetValue(nameof(AttendanceRecord.PunchIn), out var newNode) && newNode != null)
+        {
+            var formatted = FormatValue(entityName, nameof(AttendanceRecord.PunchIn), newNode, new());
+            if (!string.IsNullOrWhiteSpace(formatted) && formatted != "—")
+                return formatted;
+        }
+
+        var oldO = ParseJsonObject(oldJson);
+        if (oldO != null && oldO.TryGetValue(nameof(AttendanceRecord.PunchIn), out var oldNode) && oldNode != null)
+        {
+            var formatted = FormatValue(entityName, nameof(AttendanceRecord.PunchIn), oldNode, new());
+            if (!string.IsNullOrWhiteSpace(formatted) && formatted != "—")
+                return formatted;
+        }
+
+        return null;
+    }
+
+    private static string BuildSummary(PeopleAuditLogEntryDto item)
+    {
+        var friendlyEntity = FriendlyFieldName(item.EntityName);
+        var changes = item.Changes;
+
+        if (string.Equals(item.EntityName, "RolePermissions", StringComparison.OrdinalIgnoreCase))
+        {
+            var roleRow = changes?.FirstOrDefault(c => c.Field.Equals("Role Name", StringComparison.OrdinalIgnoreCase));
+            var addedRow = changes?.FirstOrDefault(c => c.Field.Equals("Added Permissions", StringComparison.OrdinalIgnoreCase));
+            var removedRow = changes?.FirstOrDefault(c => c.Field.Equals("Removed Permissions", StringComparison.OrdinalIgnoreCase));
+            var roleLabel = roleRow?.Current ?? roleRow?.Previous ?? "Role";
+            var parts = new List<string>();
+            if (addedRow != null && !string.IsNullOrWhiteSpace(addedRow.Current) && addedRow.Current != "None" && addedRow.Current != "—")
+                parts.Add($"Added: {Truncate(addedRow.Current, 80)}");
+            if (removedRow != null && !string.IsNullOrWhiteSpace(removedRow.Previous) && removedRow.Previous != "None" && removedRow.Previous != "—")
+                parts.Add($"Removed: {Truncate(removedRow.Previous, 80)}");
+            return parts.Count > 0
+                ? $"Edited permissions for {roleLabel} ({string.Join(" | ", parts)})"
+                : $"Edited permissions for {roleLabel}";
+        }
+
+        if (item.Action.Equals("Update", StringComparison.OrdinalIgnoreCase))
+        {
+            if (changes is null || changes.Count == 0)
+                return $"Updated {friendlyEntity}";
+
+            var preview = changes
+                .Take(3)
+                .Select(c => $"{c.Field}: {Truncate(c.Previous ?? "—", 32)} → {Truncate(c.Current ?? "—", 32)}")
+                .ToList();
+            var suffix = changes.Count > 3 ? $" (+{changes.Count - 3} more)" : string.Empty;
+            return $"Edited {string.Join("; ", preview)}{suffix}";
+        }
+
+        if (item.Action.Equals("Create", StringComparison.OrdinalIgnoreCase))
+        {
+            var highlight = PickHighlightLabel(changes, useCurrent: true);
+            return string.IsNullOrWhiteSpace(highlight)
+                ? $"Created {friendlyEntity}"
+                : $"Created {friendlyEntity} ({highlight})";
+        }
+
+        if (item.Action.Equals("Delete", StringComparison.OrdinalIgnoreCase))
+        {
+            var highlight = PickHighlightLabel(changes, useCurrent: false);
+            return string.IsNullOrWhiteSpace(highlight)
+                ? $"Deleted {friendlyEntity}"
+                : $"Deleted {friendlyEntity} ({highlight})";
+        }
+
+        return $"{item.Action} {friendlyEntity}";
+    }
+
+    private static string? PickHighlightLabel(IReadOnlyList<PeopleAuditChangeRowDto>? changes, bool useCurrent)
+    {
+        if (changes is null || changes.Count == 0) return null;
+        string[] preferred = ["Username", "Name", "Title", "Role", "User", "Code", "Employee Code", "Status", "Date", "Punch In"];
+        foreach (var field in preferred)
+        {
+            var row = changes.FirstOrDefault(c => c.Field.Equals(field, StringComparison.OrdinalIgnoreCase));
+            var val = useCurrent ? row?.Current : row?.Previous;
+            if (!string.IsNullOrWhiteSpace(val) && val != "—")
+                return $"{row!.Field}: {Truncate(val, 45)}";
+        }
+        return null;
+    }
+
+    private static string Truncate(string s, int max) =>
+        s.Length <= max ? s : s[..(max - 1)] + "…";
 
     private static void CollectGuids(string? json, IDictionary<string, HashSet<Guid>> buckets)
     {
@@ -82,7 +282,11 @@ public static class PeopleAuditTrailEnricher
         || string.Equals(key, nameof(EmployeeCompensation.EmployeeId), StringComparison.OrdinalIgnoreCase)
         || string.Equals(key, nameof(EmployeeCompensation.ComponentId), StringComparison.OrdinalIgnoreCase)
         || string.Equals(key, nameof(EmployeeCompensation.BatchId), StringComparison.OrdinalIgnoreCase)
-        || string.Equals(key, "EmployeeId", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(key, "EmployeeId", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(key, nameof(UserRole.RoleId), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(key, nameof(UserRole.UserId), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(key, nameof(LeaveRequest.LeaveTypeId), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(key, nameof(AttendanceRecord.AttendancePlaceId), StringComparison.OrdinalIgnoreCase);
 
     private static async Task<Dictionary<string, Dictionary<Guid, string>>> BuildLookupsAsync(
         AppDbContext db,
@@ -129,6 +333,34 @@ public static class PeopleAuditTrailEnricher
             await db.CompensationComponents.AsNoTracking()
                 .Where(c => buckets[nameof(EmployeeCompensation.ComponentId)].Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, c => string.IsNullOrEmpty(c.Code) ? c.Name : $"{c.Name} ({c.Code})", cancellationToken));
+
+        await LoadAsync(nameof(UserRole.RoleId), async () =>
+            await db.SecurityRoles.AsNoTracking()
+                .Where(r => buckets[nameof(UserRole.RoleId)].Contains(r.Id))
+                .ToDictionaryAsync(r => r.Id, r => $"{r.Name} ({r.Code})", cancellationToken));
+
+        await LoadAsync(nameof(UserRole.UserId), async () =>
+        {
+            var users = await db.Users.AsNoTracking()
+                .Include(u => u.Employee)
+                .Where(u => buckets[nameof(UserRole.UserId)].Contains(u.Id))
+                .ToListAsync(cancellationToken);
+            return users.ToDictionary(
+                u => u.Id,
+                u => u.Employee != null
+                    ? $"{u.Employee.FirstName} {u.Employee.LastName} (@{u.Username})".Trim()
+                    : u.Username);
+        });
+
+        await LoadAsync(nameof(LeaveRequest.LeaveTypeId), async () =>
+            await db.LeaveTypes.AsNoTracking()
+                .Where(lt => buckets[nameof(LeaveRequest.LeaveTypeId)].Contains(lt.Id))
+                .ToDictionaryAsync(lt => lt.Id, lt => lt.Name, cancellationToken));
+
+        await LoadAsync(nameof(AttendanceRecord.AttendancePlaceId), async () =>
+            await db.AttendancePlaces.AsNoTracking()
+                .Where(ap => buckets[nameof(AttendanceRecord.AttendancePlaceId)].Contains(ap.Id))
+                .ToDictionaryAsync(ap => ap.Id, ap => ap.Name, cancellationToken));
 
         // Employee-scoped IDs share the same display map
         var employeeIdBuckets = new HashSet<Guid>();
@@ -199,13 +431,28 @@ public static class PeopleAuditTrailEnricher
         var rows = new List<PeopleAuditChangeRowDto>();
         foreach (var key in keys.OrderBy(k => FriendlyFieldName(k), StringComparer.OrdinalIgnoreCase))
         {
+            if (string.Equals(key, "CreatedAt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "UpdatedAt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "CreatedBy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "UpdatedBy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "IsDeleted", StringComparison.OrdinalIgnoreCase) && !action.Equals("Delete", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             JsonNode? oldN = null;
             JsonNode? newN = null;
             oldO?.TryGetValue(key, out oldN);
             newO?.TryGetValue(key, out newN);
             var prev = FormatValue(entityName, key, oldN, lookups);
             var curr = FormatValue(entityName, key, newN, lookups);
-            if (action.Equals("Update", StringComparison.OrdinalIgnoreCase) && prev == curr)
+
+            // For RolePermissions and AttendanceRecord context fields, keep informative rows visible
+            var keepContextRow =
+                string.Equals(entityName, "RolePermissions", StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(entityName, nameof(AttendanceRecord), StringComparison.OrdinalIgnoreCase)
+                    && (string.Equals(key, nameof(AttendanceRecord.PunchIn), StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(key, nameof(AttendanceRecord.Date), StringComparison.OrdinalIgnoreCase)));
+
+            if (action.Equals("Update", StringComparison.OrdinalIgnoreCase) && prev == curr && !keepContextRow)
                 continue;
 
             rows.Add(new PeopleAuditChangeRowDto
@@ -284,18 +531,38 @@ public static class PeopleAuditTrailEnricher
             }
 
             if (jv.TryGetValue<DateTime>(out var dt))
+                return FormatDateTimeValue(propName, dt);
+
+            if (jv.TryGetValue<string>(out var str))
             {
-                if (dt.Kind == DateTimeKind.Unspecified)
-                    return dt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " (office)";
-                if (dt.Kind == DateTimeKind.Utc)
-                    return dt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
-                return dt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                if (string.IsNullOrWhiteSpace(str)) return "—";
+                if (DateTime.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedDt)
+                    && str.Contains('T'))
+                {
+                    return FormatDateTimeValue(propName, parsedDt);
+                }
+                return str.Trim();
             }
         }
 
         var raw = node.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return "—";
         return raw.Trim().Trim('"');
+    }
+
+    private static string FormatDateTimeValue(string propName, DateTime dt)
+    {
+        if (DateOnlyProperties.Contains(propName) && dt.TimeOfDay == TimeSpan.Zero)
+            return dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var includeSeconds = ExactTimeProperties.Contains(propName) || dt.Second != 0;
+        var fmt = includeSeconds ? "MMM d, yyyy, hh:mm:ss tt" : "MMM d, yyyy, hh:mm tt";
+
+        if (dt.Kind == DateTimeKind.Unspecified)
+            return dt.ToString(fmt, CultureInfo.InvariantCulture) + " (office)";
+        if (dt.Kind == DateTimeKind.Utc)
+            return dt.ToString(fmt, CultureInfo.InvariantCulture) + " UTC";
+        return dt.ToString(fmt, CultureInfo.InvariantCulture);
     }
 
     private static string FriendlyFieldName(string propertyName)

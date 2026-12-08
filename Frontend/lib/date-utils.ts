@@ -218,6 +218,62 @@ export function formatDateTime(value: string | null | undefined): string {
   });
 }
 
+/** Exact office date + time including seconds (for audit trails & punch timestamps). */
+export function formatDateTimeWithSeconds(value: string | null | undefined): string {
+  if (!value) return "—";
+  const trimmed = value.trim();
+
+  if (hasExplicitOffset(trimmed)) {
+    const d = new Date(trimmed);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleString("en-LK", {
+      timeZone: BUSINESS_TIME_ZONE,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
+  }
+
+  const wall = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (wall) {
+    const d = new Date(
+      Number(wall[1]),
+      Number(wall[2]) - 1,
+      Number(wall[3]),
+      Number(wall[4]),
+      Number(wall[5]),
+      wall[6] ? Number(wall[6]) : 0,
+    );
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleString("en-LK", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
+  }
+
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-LK", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
   const [y, m, d] = value.split("T")[0].split("-");

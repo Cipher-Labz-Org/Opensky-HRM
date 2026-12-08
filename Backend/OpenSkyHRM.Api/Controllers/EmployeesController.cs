@@ -31,16 +31,20 @@ public class EmployeesController : ControllerBase
         _notifications = notifications;
     }
 
-    /// <summary>Paged People Hub audit entries (employee profile, related records, compensation). Respects People:Read scope.</summary>
+    /// <summary>Paged system &amp; People Hub audit entries (employees, attendance punches, users, roles/permissions, tasks, leave, payroll, settings).</summary>
     [HttpGet("audit-trail")]
     public async Task<IActionResult> GetPeopleAuditTrail(
         [FromQuery] Guid? employeeId = null,
         [FromQuery] string? search = null,
+        [FromQuery] string? module = null,
+        [FromQuery] string? action = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50)
     {
         var allowedIds = await PeopleAccessHelper.GetAllowedEmployeeIdsAsync(User, _db, "Read");
-        var result = await _employeeService.GetPeopleAuditTrailAsync(employeeId, search, allowedIds, page, pageSize);
+        var result = await _employeeService.GetPeopleAuditTrailAsync(employeeId, search, allowedIds, page, pageSize, module, action, from, to);
         return Ok(result);
     }
 

@@ -27,5 +27,9 @@ public interface IEmployeeService
         string? employeeSearch,
         IReadOnlyList<Guid>? allowedEmployeeIds,
         int page = 1,
-        int pageSize = 50);
+        int pageSize = 50,
+        string? module = null,
+        string? action = null,
+        DateTime? from = null,
+        DateTime? to = null);
 }

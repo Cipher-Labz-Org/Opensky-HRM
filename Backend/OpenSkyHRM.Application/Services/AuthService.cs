@@ -1,14 +1,17 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using OpenSkyHRM.Application.Common;
 using OpenSkyHRM.Application.DTOs.Auth;
 using OpenSkyHRM.Application.Interfaces;
+using OpenSkyHRM.Domain;
 using OpenSkyHRM.Domain.Entities;
 using OpenSkyHRM.Persistence;
+using OpenSkyHRM.Persistence.Auditing;
 
 namespace OpenSkyHRM.Application.Services;
 
@@ -17,12 +20,21 @@ public class AuthService : IAuthService
     private readonly AppDbContext _db;
     private readonly IConfiguration _config;
     private readonly ILicensingService _licensing;
+    private readonly ICurrentAuditUser? _currentUser;
+    private readonly IBusinessClock? _clock;
 
-    public AuthService(AppDbContext db, IConfiguration config, ILicensingService licensing)
+    public AuthService(
+        AppDbContext db,
+        IConfiguration config,
+        ILicensingService licensing,
+        ICurrentAuditUser? currentUser = null,
+        IBusinessClock? clock = null)
     {
         _db = db;
         _config = config;
         _licensing = licensing;
+        _currentUser = currentUser;
+        _clock = clock;
     }
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
@@ -494,19 +506,72 @@ public class AuthService : IAuthService
             .FirstOrDefaultAsync(r => r.Id == roleId && !r.IsDeleted);
         if (role is null) return null;
 
+        var oldPerms = role.Permissions
+            .Where(p => !p.IsDeleted)
+            .Select(p => $"{p.Module}:{p.Action} ({p.Scope})")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         _db.Permissions.RemoveRange(role.Permissions);
         await _db.SaveChangesAsync();
 
+        var newPerms = new List<string>();
         foreach (var p in dto.Permissions)
         {
             if (string.IsNullOrWhiteSpace(p.Module) || string.IsNullOrWhiteSpace(p.Action))
                 continue;
+            var module = p.Module.Trim();
+            var action = p.Action.Trim();
+            var scope = string.IsNullOrWhiteSpace(p.Scope) ? "All" : p.Scope.Trim();
             _db.Permissions.Add(new Permission
             {
                 RoleId = roleId,
-                Module = p.Module.Trim(),
-                Action = p.Action.Trim(),
-                Scope = string.IsNullOrWhiteSpace(p.Scope) ? "All" : p.Scope.Trim()
+                Module = module,
+                Action = action,
+                Scope = scope
+            });
+            newPerms.Add($"{module}:{action} ({scope})");
+        }
+
+        newPerms = newPerms
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var oldSet = new HashSet<string>(oldPerms, StringComparer.OrdinalIgnoreCase);
+        var newSet = new HashSet<string>(newPerms, StringComparer.OrdinalIgnoreCase);
+        var added = newPerms.Where(x => !oldSet.Contains(x)).ToList();
+        var removed = oldPerms.Where(x => !newSet.Contains(x)).ToList();
+
+        if (added.Count > 0 || removed.Count > 0)
+        {
+            var now = _clock?.Now ?? DateTime.UtcNow;
+            var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            _db.AuditLogs.Add(new AuditLog
+            {
+                Module = PeopleHubAuditSaveChangesInterceptor.SecurityModule,
+                EntityName = "RolePermissions",
+                EntityId = role.Id.ToString(),
+                Action = "Update",
+                OldValues = JsonSerializer.Serialize(new
+                {
+                    roleName = role.Name,
+                    roleCode = role.Code,
+                    permissionsCount = oldPerms.Count,
+                    removedPermissions = removed.Count > 0 ? string.Join(", ", removed) : "None",
+                }, jsonOpts),
+                NewValues = JsonSerializer.Serialize(new
+                {
+                    roleName = role.Name,
+                    roleCode = role.Code,
+                    permissionsCount = newPerms.Count,
+                    addedPermissions = added.Count > 0 ? string.Join(", ", added) : "None",
+                }, jsonOpts),
+                UserId = _currentUser?.UserId?.ToString(),
+                UserName = _currentUser?.UserName,
+                CreatedAt = now,
+                Timestamp = now,
             });
         }
 

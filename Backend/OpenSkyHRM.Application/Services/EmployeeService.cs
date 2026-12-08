@@ -809,14 +809,20 @@ public class EmployeeService : IEmployeeService
         string? employeeSearch,
         IReadOnlyList<Guid>? allowedEmployeeIds,
         int page = 1,
-        int pageSize = 50)
+        int pageSize = 50,
+        string? module = null,
+        string? action = null,
+        DateTime? from = null,
+        DateTime? to = null)
     {
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 50;
-        if (pageSize > 200) pageSize = 200;
+        if (pageSize > 1000) pageSize = 1000;
 
         Guid? resolvedSubjectId = subjectEmployeeId;
-        List<Guid>? subjectIdFilter = null;
+        List<Guid>? matchingEmployeeIds = null;
+        List<string>? matchingUserIds = null;
+        string? searchTermLower = null;
 
         if (!resolvedSubjectId.HasValue && !string.IsNullOrWhiteSpace(employeeSearch))
         {
@@ -827,31 +833,31 @@ public class EmployeeService : IEmployeeService
             }
             else
             {
-                var t = term.ToLower();
+                searchTermLower = term.ToLower();
                 var employeeQuery = _db.Employees.AsNoTracking().Where(e => !e.IsDeleted);
                 if (allowedEmployeeIds != null)
                     employeeQuery = employeeQuery.Where(e => allowedEmployeeIds.Contains(e.Id));
 
-                subjectIdFilter = await employeeQuery
+                matchingEmployeeIds = await employeeQuery
                     .Where(e =>
-                        e.EmployeeCode.ToLower().Contains(t) ||
-                        e.FirstName.ToLower().Contains(t) ||
-                        e.LastName.ToLower().Contains(t) ||
-                        (e.FirstName + " " + e.LastName).ToLower().Contains(t) ||
-                        (e.MiddleName != null && e.MiddleName.ToLower().Contains(t)))
+                        e.EmployeeCode.ToLower().Contains(searchTermLower) ||
+                        e.FirstName.ToLower().Contains(searchTermLower) ||
+                        e.LastName.ToLower().Contains(searchTermLower) ||
+                        (e.FirstName + " " + e.LastName).ToLower().Contains(searchTermLower) ||
+                        (e.MiddleName != null && e.MiddleName.ToLower().Contains(searchTermLower)))
                     .Select(e => e.Id)
                     .ToListAsync();
 
-                if (subjectIdFilter.Count == 0)
-                {
-                    return new PagedResult<PeopleAuditLogEntryDto>
-                    {
-                        Items = Array.Empty<PeopleAuditLogEntryDto>(),
-                        TotalCount = 0,
-                        Page = page,
-                        PageSize = pageSize,
-                    };
-                }
+                matchingUserIds = await _db.Users.AsNoTracking()
+                    .Where(u =>
+                        u.Username.ToLower().Contains(searchTermLower) ||
+                        u.Email.ToLower().Contains(searchTermLower) ||
+                        (u.Employee != null && (
+                            u.Employee.FirstName.ToLower().Contains(searchTermLower) ||
+                            u.Employee.LastName.ToLower().Contains(searchTermLower) ||
+                            (u.Employee.FirstName + " " + u.Employee.LastName).ToLower().Contains(searchTermLower))))
+                    .Select(u => u.Id.ToString())
+                    .ToListAsync();
             }
         }
 
@@ -867,14 +873,57 @@ public class EmployeeService : IEmployeeService
         }
 
         var query = _db.AuditLogs.AsNoTracking()
-            .Where(a => !a.IsDeleted && a.Module == PeopleHubAuditSaveChangesInterceptor.PeopleModule);
+            .Where(a => !a.IsDeleted);
+
+        if (!string.IsNullOrWhiteSpace(module) && !string.Equals(module.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+        {
+            var mod = module.Trim();
+            query = query.Where(a => a.Module == mod);
+        }
+
+        if (!string.IsNullOrWhiteSpace(action) && !string.Equals(action.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+        {
+            var act = action.Trim();
+            query = query.Where(a => a.Action == act);
+        }
+
+        if (from.HasValue)
+        {
+            var fromStart = DateTime.SpecifyKind(from.Value.Date, DateTimeKind.Unspecified);
+            query = query.Where(a => a.Timestamp >= fromStart);
+        }
+
+        if (to.HasValue)
+        {
+            var toExclusive = DateTime.SpecifyKind(to.Value.Date.AddDays(1), DateTimeKind.Unspecified);
+            query = query.Where(a => a.Timestamp < toExclusive);
+        }
 
         if (resolvedSubjectId.HasValue)
-            query = query.Where(a => a.SubjectEmployeeId == resolvedSubjectId.Value);
-        else if (subjectIdFilter != null)
-            query = query.Where(a => a.SubjectEmployeeId != null && subjectIdFilter.Contains(a.SubjectEmployeeId.Value));
-        else if (allowedEmployeeIds != null)
+        {
+            var sid = resolvedSubjectId.Value;
+            var sidStr = sid.ToString();
+            query = query.Where(a => a.SubjectEmployeeId == sid || a.EntityId == sidStr || a.UserId == sidStr);
+        }
+        else if (searchTermLower != null)
+        {
+            var empIds = matchingEmployeeIds ?? new List<Guid>();
+            var usrIds = matchingUserIds ?? new List<string>();
+            var term = searchTermLower;
+            query = query.Where(a =>
+                (a.SubjectEmployeeId != null && empIds.Contains(a.SubjectEmployeeId.Value)) ||
+                (a.UserId != null && usrIds.Contains(a.UserId)) ||
+                (a.UserName != null && a.UserName.ToLower().Contains(term)) ||
+                a.EntityName.ToLower().Contains(term) ||
+                a.Module.ToLower().Contains(term) ||
+                a.Action.ToLower().Contains(term) ||
+                a.EntityId.ToLower().Contains(term));
+        }
+
+        if (allowedEmployeeIds != null)
+        {
             query = query.Where(a => a.SubjectEmployeeId != null && allowedEmployeeIds.Contains(a.SubjectEmployeeId.Value));
+        }
 
         var total = await query.CountAsync();
         var items = await query.OrderByDescending(a => a.Timestamp)
@@ -883,6 +932,7 @@ public class EmployeeService : IEmployeeService
             .Select(a => new PeopleAuditLogEntryDto
             {
                 Id = a.Id,
+                Module = a.Module,
                 EntityName = a.EntityName,
                 EntityId = a.EntityId,
                 Action = a.Action,

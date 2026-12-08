@@ -1,18 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { AppTopbar } from "@/components/navigation/AppTopbar";
 import { InlinePageAlert } from "@/components/ui";
 import { useAuth } from "@/contexts/auth-context";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/date-utils";
+import { formatDateTimeWithSeconds } from "@/lib/date-utils";
+import { downloadAuditTrailPdf, printAuditTrail } from "@/lib/audit-trail-pdf";
 import { ROUTES } from "@/config/routes";
 import { sanitizeSearchInput } from "@/lib/input-validation";
 import { useApplyFilter } from "@/lib/use-apply-filter";
 
+interface AuditChangeRow {
+  field: string;
+  previous: string | null;
+  current: string | null;
+}
+
 interface PeopleAuditEntry {
   id: string;
+  module: string;
   entityName: string;
   entityId: string;
   action: string;
@@ -20,7 +28,13 @@ interface PeopleAuditEntry {
   subjectEmployeeLabel: string | null;
   userId: string | null;
   userName: string | null;
+  performedByName: string | null;
+  performedByRole: string | null;
+  performedByDisplay: string | null;
+  punchInTime: string | null;
+  summary: string | null;
   timestamp: string;
+  changes?: AuditChangeRow[] | null;
 }
 
 interface PagedAudit {
@@ -33,6 +47,28 @@ interface PagedAudit {
   hasPreviousPage?: boolean;
 }
 
+const MODULE_OPTIONS = [
+  "All",
+  "People",
+  "Users & Security",
+  "Attendance",
+  "Leave",
+  "Payroll",
+  "Tasks & Lifecycle",
+  "Recruitment",
+  "Performance & Learning",
+  "Organization",
+  "Settings",
+  "System",
+];
+
+const ACTION_OPTIONS = ["All", "Create", "Update", "Delete"];
+
+function friendlyEntityName(name: string): string {
+  if (name === "RolePermissions") return "Role Permissions";
+  return name.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
 export default function PeopleAuditTrailPage() {
   const { hasPermission, isAdmin } = useAuth();
   const canView = isAdmin || hasPermission("People", "Read");
@@ -40,10 +76,40 @@ export default function PeopleAuditTrailPage() {
   const [data, setData] = useState<PagedAudit | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState<"pdf" | "print" | null>(null);
   const [page, setPage] = useState(1);
+  const [moduleFilter, setModuleFilter] = useState("All");
+  const [actionFilter, setActionFilter] = useState("All");
+  const [fromDateInput, setFromDateInput] = useState("");
+  const [toDateInput, setToDateInput] = useState("");
+  const [appliedFromDate, setAppliedFromDate] = useState("");
+  const [appliedToDate, setAppliedToDate] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const employeeFilter = useApplyFilter();
 
   const pageSize = 25;
+
+  const buildQueryParams = useCallback(
+    (targetPage: number, targetPageSize: number) => {
+      const q = new URLSearchParams();
+      q.set("page", String(targetPage));
+      q.set("pageSize", String(targetPageSize));
+      if (moduleFilter !== "All") q.set("module", moduleFilter);
+      if (actionFilter !== "All") q.set("action", actionFilter);
+      if (appliedFromDate) q.set("from", appliedFromDate);
+      if (appliedToDate) q.set("to", appliedToDate);
+      const filter = employeeFilter.applied.trim();
+      if (filter) {
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filter)) {
+          q.set("employeeId", filter);
+        } else {
+          q.set("search", filter);
+        }
+      }
+      return q;
+    },
+    [employeeFilter.applied, moduleFilter, actionFilter, appliedFromDate, appliedToDate]
+  );
 
   const load = useCallback(async () => {
     if (!canView) {
@@ -53,17 +119,7 @@ export default function PeopleAuditTrailPage() {
     setLoading(true);
     setError("");
     try {
-      const q = new URLSearchParams();
-      q.set("page", String(page));
-      q.set("pageSize", String(pageSize));
-      const filter = employeeFilter.applied.trim();
-      if (filter) {
-        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filter)) {
-          q.set("employeeId", filter);
-        } else {
-          q.set("search", filter);
-        }
-      }
+      const q = buildQueryParams(page, pageSize);
       const res = await apiFetch<PagedAudit>(`/api/employees/audit-trail?${q.toString()}`);
       setData(res);
     } catch (e: unknown) {
@@ -72,23 +128,79 @@ export default function PeopleAuditTrailPage() {
     } finally {
       setLoading(false);
     }
-  }, [canView, page, employeeFilter.applied]);
+  }, [canView, page, buildQueryParams]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  function applyEmployeeFilter() {
+  function applyFilters() {
+    if (fromDateInput && toDateInput && fromDateInput > toDateInput) {
+      setError("From date cannot be after To date.");
+      return;
+    }
+    setError("");
     const next = sanitizeSearchInput(employeeFilter.input).trim();
     employeeFilter.setApplied(next);
     employeeFilter.setInput(next);
+    setAppliedFromDate(fromDateInput);
+    setAppliedToDate(toDateInput);
     setPage(1);
   }
+
+  function clearAllFilters() {
+    setError("");
+    employeeFilter.clear();
+    setModuleFilter("All");
+    setActionFilter("All");
+    setFromDateInput("");
+    setToDateInput("");
+    setAppliedFromDate("");
+    setAppliedToDate("");
+    setPage(1);
+  }
+
+  async function handleExport(mode: "pdf" | "print") {
+    setExporting(mode);
+    setError("");
+    try {
+      const q = buildQueryParams(1, 1000);
+      const res = await apiFetch<PagedAudit>(`/api/employees/audit-trail?${q.toString()}`);
+      const meta = {
+        fromDate: appliedFromDate || undefined,
+        toDate: appliedToDate || undefined,
+        moduleFilter,
+        actionFilter,
+        search: employeeFilter.applied.trim() || undefined,
+        totalCount: res.totalCount,
+      };
+      if (mode === "pdf") {
+        downloadAuditTrailPdf(res.items, meta);
+      } else {
+        printAuditTrail(res.items, meta);
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : `Failed to ${mode === "pdf" ? "download PDF" : "print"} audit trail`);
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  const hasAnyActiveFilter =
+    employeeFilter.hasApplied ||
+    moduleFilter !== "All" ||
+    actionFilter !== "All" ||
+    Boolean(appliedFromDate) ||
+    Boolean(appliedToDate);
 
   if (!canView) {
     return (
       <>
-        <AppTopbar title="People audit trail" subtitle="You do not have access to this area." />
+        <AppTopbar title="Audit trail" subtitle="You do not have access to this area." />
         <div className="hris-card p-6 text-sm text-slate-600">Required permission: People · Read</div>
       </>
     );
@@ -97,41 +209,116 @@ export default function PeopleAuditTrailPage() {
   return (
     <>
       <AppTopbar
-        title="People Hub — audit trail"
-        subtitle="Create, update, and delete events for employee profiles, related records, and People-scoped compensation."
+        title="System & People — audit trail"
+        subtitle="Track all create, edit, and delete events across employees, attendance punches, users, roles & permissions, tasks, leave, payroll, and settings."
       />
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div>
           <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-            Filter by employee
+            Search
           </label>
           <input
-            className="w-72 rounded-lg border border-slate-200 px-3 py-2 text-[13px] shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-            placeholder="Name, employee code, or ID"
+            className="w-64 rounded-lg border border-slate-200 px-3 py-2 text-[13px] shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            placeholder="Employee, user, entity, or ID"
             value={employeeFilter.input}
             onChange={(e) => employeeFilter.setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") applyEmployeeFilter();
+              if (e.key === "Enter") applyFilters();
             }}
           />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            From
+          </label>
+          <input
+            type="date"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            value={fromDateInput}
+            max={toDateInput || undefined}
+            onChange={(e) => setFromDateInput(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            To
+          </label>
+          <input
+            type="date"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            value={toDateInput}
+            min={fromDateInput || undefined}
+            onChange={(e) => setToDateInput(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            Module
+          </label>
+          <select
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            value={moduleFilter}
+            onChange={(e) => {
+              setModuleFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {MODULE_OPTIONS.map((m) => (
+              <option key={m} value={m}>
+                {m === "All" ? "All modules" : m}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            Action
+          </label>
+          <select
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 shadow-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            value={actionFilter}
+            onChange={(e) => {
+              setActionFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {ACTION_OPTIONS.map((a) => (
+              <option key={a} value={a}>
+                {a === "All" ? "All actions" : a}
+              </option>
+            ))}
+          </select>
         </div>
         <button
           type="button"
           className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 shadow-sm hover:border-blue-300 hover:text-blue-700"
-          onClick={applyEmployeeFilter}
+          onClick={applyFilters}
         >
           Apply
         </button>
         <button
           type="button"
           className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 shadow-sm hover:border-blue-300 hover:text-blue-700"
-          onClick={() => {
-            employeeFilter.clear();
-            setPage(1);
-          }}
+          onClick={clearAllFilters}
         >
-          Cancel
+          Clear
+        </button>
+        <button
+          type="button"
+          disabled={loading || exporting !== null || !data || data.items.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 shadow-sm transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => void handleExport("print")}
+        >
+          {exporting === "print" ? "Preparing…" : "Print"}
+        </button>
+        <button
+          type="button"
+          disabled={loading || exporting !== null || !data || data.items.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => void handleExport("pdf")}
+        >
+          {exporting === "pdf" ? "Generating PDF…" : "Download PDF"}
         </button>
         <Link
           href={ROUTES.people}
@@ -141,12 +328,29 @@ export default function PeopleAuditTrailPage() {
         </Link>
       </div>
 
-      {employeeFilter.hasApplied && (
+      {hasAnyActiveFilter && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500">Showing results for:</span>
-          <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-800">
-            {employeeFilter.applied}
-          </span>
+          <span className="text-[11px] font-medium text-slate-500">Active filters:</span>
+          {employeeFilter.hasApplied && (
+            <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-800">
+              Search: {employeeFilter.applied}
+            </span>
+          )}
+          {(appliedFromDate || appliedToDate) && (
+            <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800">
+              Date: {appliedFromDate || "Any"} → {appliedToDate || "Any"}
+            </span>
+          )}
+          {moduleFilter !== "All" && (
+            <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-800">
+              Module: {moduleFilter}
+            </span>
+          )}
+          {actionFilter !== "All" && (
+            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700">
+              Action: {actionFilter}
+            </span>
+          )}
         </div>
       )}
 
@@ -156,65 +360,164 @@ export default function PeopleAuditTrailPage() {
         <div className="flex justify-center py-16 text-slate-500">Loading…</div>
       ) : !data || data.items.length === 0 ? (
         <div className="hris-card p-8 text-center text-sm text-slate-500">
-          {employeeFilter.hasApplied
-            ? `No audit entries found for "${employeeFilter.applied}".`
-            : "No People Hub audit entries yet. Changes to profiles and related records appear here after the next save."}
+          {hasAnyActiveFilter
+            ? "No audit entries found matching the selected filters."
+            : "No audit entries yet. Changes across the system will appear here after the next save."}
         </div>
       ) : (
         <>
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-            <table className="hris-table w-full table-fixed text-[13px]">
-              <colgroup>
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-              </colgroup>
+            <table className="hris-table w-full text-[13px]">
               <thead>
                 <tr>
-                  <th className="!pl-6">When (office)</th>
-                  <th>Action</th>
-                  <th>Entity</th>
-                  <th className="!pr-16">Employee</th>
-                  <th className="!pl-10">By</th>
+                  <th className="w-[17%] !pl-6">When (office)</th>
+                  <th className="w-[12%]">Action</th>
+                  <th className="w-[33%]">Entity &amp; What Changed</th>
+                  <th className="w-[18%]">Employee / Subject</th>
+                  <th className="w-[20%] !pr-6">By</th>
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((row) => (
-                  <tr key={row.id}>
-                    <td className="!pl-6 text-slate-600">
-                      {formatDateTime(row.timestamp)}
-                    </td>
-                    <td>
-                      <span
-                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                          row.action === "Delete"
-                            ? "bg-red-50 text-red-700"
-                            : row.action === "Create"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-blue-50 text-blue-700"
-                        }`}
-                      >
-                        {row.action}
-                      </span>
-                    </td>
-                    <td className="truncate">
-                      <span className="font-medium text-slate-800">{row.entityName}</span>
-                      <span className="ml-1 text-[11px] text-slate-400">{row.entityId.slice(0, 8)}…</span>
-                    </td>
-                    <td className="truncate !pr-16 text-[12px] text-slate-700">
-                      {row.subjectEmployeeId ? (
-                        <Link className="text-blue-600 hover:underline" href={`/app/people/${row.subjectEmployeeId}`}>
-                          {row.subjectEmployeeLabel ?? `${row.subjectEmployeeId.slice(0, 8)}…`}
-                        </Link>
-                      ) : (
-                        "—"
+                {data.items.map((row) => {
+                  const hasChanges = Boolean(row.changes && row.changes.length > 0);
+                  const isExpanded = Boolean(expandedIds[row.id]);
+                  const actorName = row.performedByName ?? row.userName ?? row.userId ?? "System";
+                  const actorRole = row.performedByRole;
+                  const showUsernameHint =
+                    row.userName &&
+                    row.performedByName &&
+                    row.userName.toLowerCase() !== row.performedByName.toLowerCase();
+
+                  return (
+                    <Fragment key={row.id}>
+                      <tr className="align-top">
+                        <td className="!pl-6 whitespace-nowrap text-[12px] text-slate-600">
+                          {formatDateTimeWithSeconds(row.timestamp)}
+                        </td>
+                        <td>
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                                row.action === "Delete"
+                                  ? "bg-red-50 text-red-700"
+                                  : row.action === "Create"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-blue-50 text-blue-700"
+                              }`}
+                            >
+                              {row.action}
+                            </span>
+                            {row.module && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                {row.module}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="flex flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-slate-800">
+                                {friendlyEntityName(row.entityName)}
+                              </span>
+                              <span className="text-[11px] text-slate-400">{row.entityId.slice(0, 8)}…</span>
+                              {row.punchInTime && (
+                                <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                  Punch In: {row.punchInTime}
+                                </span>
+                              )}
+                            </div>
+                            {row.summary && (
+                              <p className="text-[12px] leading-snug text-slate-600 break-words">
+                                {row.summary}
+                              </p>
+                            )}
+                            {hasChanges && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(row.id)}
+                                className="mt-0.5 self-start text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Hide details"
+                                  : `View ${row.changes!.length} ${row.changes!.length === 1 ? "field" : "fields"}`}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="text-[12px] text-slate-700">
+                          {row.subjectEmployeeId ? (
+                            <Link className="text-blue-600 hover:underline" href={`/app/people/${row.subjectEmployeeId}`}>
+                              {row.subjectEmployeeLabel ?? `${row.subjectEmployeeId.slice(0, 8)}…`}
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="!pr-6 text-[12px] text-slate-700">
+                          <div className="flex flex-col items-start gap-0.5">
+                            {actorRole && (
+                              <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                                {actorRole}
+                              </span>
+                            )}
+                            <span className="font-medium text-slate-800">{actorName}</span>
+                            {showUsernameHint && (
+                              <span className="text-[11px] text-slate-400">@{row.userName}</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && hasChanges && (
+                        <tr className="bg-slate-50/80">
+                          <td colSpan={5} className="!px-6 !py-3">
+                            <div className="rounded-lg border border-slate-200 bg-white p-3">
+                              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                {row.action === "Update"
+                                  ? "Edited Fields (Before → After)"
+                                  : row.action === "Create"
+                                    ? "Created Record Details"
+                                    : "Deleted Record Details"}
+                              </div>
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-left text-[12px]">
+                                  <thead>
+                                    <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                                      <th className="py-1.5 pr-4 font-medium w-[24%]">Field</th>
+                                      {row.action !== "Create" && (
+                                        <th className="py-1.5 pr-4 font-medium w-[38%]">Previous</th>
+                                      )}
+                                      {row.action !== "Delete" && (
+                                        <th className="py-1.5 font-medium w-[38%]">Current / New</th>
+                                      )}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {row.changes!.map((c, idx) => (
+                                      <tr key={`${row.id}-${c.field}-${idx}`}>
+                                        <td className="py-1.5 pr-4 font-medium text-slate-700">{c.field}</td>
+                                        {row.action !== "Create" && (
+                                          <td className="py-1.5 pr-4 text-slate-500 break-words">
+                                            {c.previous ?? "—"}
+                                          </td>
+                                        )}
+                                        {row.action !== "Delete" && (
+                                          <td className="py-1.5 text-slate-800 font-medium break-words">
+                                            {c.current ?? "—"}
+                                          </td>
+                                        )}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td className="truncate !pl-10 text-slate-600">{row.userName ?? row.userId ?? "—"}</td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
