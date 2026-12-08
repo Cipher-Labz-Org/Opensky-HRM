@@ -427,7 +427,18 @@ export default function PeopleAuditTrailPage() {
                       ? "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200"
                       : row.action === "Create"
                         ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                        : "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200";
+                        : row.action === "Self Punch"
+                          ? "bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200"
+                          : "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200";
+
+                  const actionLabel =
+                    row.action === "Update"
+                      ? "Edited"
+                      : row.action === "Create"
+                        ? "Created"
+                        : row.action === "Delete"
+                          ? "Deleted"
+                          : row.action;
 
                   return (
                     <Fragment key={row.id}>
@@ -438,7 +449,7 @@ export default function PeopleAuditTrailPage() {
                         <td>
                           <div className="flex flex-col items-start gap-1">
                             <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${actionBadgeClass}`}>
-                              {row.action === "Update" ? "Edited" : row.action === "Create" ? "Created" : "Deleted"}
+                              {actionLabel}
                             </span>
                             {row.module && (
                               <span className="text-[11px] font-medium text-slate-500">
@@ -500,7 +511,7 @@ export default function PeopleAuditTrailPage() {
                               )
                             )}
 
-                            {hasChanges && (row.action !== "Update" || row.changes!.length > 3) && (
+                            {hasChanges && row.action !== "Self Punch" && (row.action !== "Update" || row.changes!.length > 3) && (
                               <button
                                 type="button"
                                 onClick={() => toggleExpanded(row.id)}

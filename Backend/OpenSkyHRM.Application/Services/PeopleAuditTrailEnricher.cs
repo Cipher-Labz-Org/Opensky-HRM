@@ -101,8 +101,8 @@ public static class PeopleAuditTrailEnricher
                 actorUserNames.Add(item.UserName.Trim().ToLowerInvariant());
         }
 
-        var userInfoById = new Dictionary<Guid, (string Name, string? Role, string Display, string Username)>();
-        var userInfoByUsername = new Dictionary<string, (string Name, string? Role, string Display, string Username)>(StringComparer.OrdinalIgnoreCase);
+        var userInfoById = new Dictionary<Guid, (string Name, string? Role, string Display, string Username, Guid? EmployeeId, bool IsAdmin)>();
+        var userInfoByUsername = new Dictionary<string, (string Name, string? Role, string Display, string Username, Guid? EmployeeId, bool IsAdmin)>(StringComparer.OrdinalIgnoreCase);
 
         if (actorUserIds.Count > 0 || actorUserNames.Count > 0)
         {
@@ -129,12 +129,15 @@ public static class PeopleAuditTrailEnricher
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 var roleDisplay = roleNames.Count > 0 ? string.Join(", ", roleNames) : null;
+                var isAdmin = u.UserRoles.Any(ur =>
+                    !ur.IsDeleted && ur.Role != null && !ur.Role.IsDeleted &&
+                    string.Equals(ur.Role.Code, "ADMIN", StringComparison.OrdinalIgnoreCase));
 
                 var display = !string.IsNullOrWhiteSpace(roleDisplay)
                     ? $"{roleDisplay} · {actualName}"
                     : actualName;
 
-                var tuple = (actualName, roleDisplay, display, u.Username);
+                var tuple = (actualName, roleDisplay, display, u.Username, u.EmployeeId, isAdmin);
                 userInfoById[u.Id] = tuple;
                 if (!string.IsNullOrWhiteSpace(u.Username))
                     userInfoByUsername[u.Username] = tuple;
@@ -146,17 +149,24 @@ public static class PeopleAuditTrailEnricher
             if (item.SubjectEmployeeId.HasValue && empLabels.TryGetValue(item.SubjectEmployeeId.Value, out var label))
                 item.SubjectEmployeeLabel = label;
 
+            Guid? actorEmployeeId = null;
+            bool actorIsAdmin = false;
+
             if (Guid.TryParse(item.UserId, out var uid) && userInfoById.TryGetValue(uid, out var infoById))
             {
                 item.PerformedByName = infoById.Name;
                 item.PerformedByRole = infoById.Role;
                 item.PerformedByDisplay = infoById.Display;
+                actorEmployeeId = infoById.EmployeeId;
+                actorIsAdmin = infoById.IsAdmin;
             }
             else if (!string.IsNullOrWhiteSpace(item.UserName) && userInfoByUsername.TryGetValue(item.UserName.Trim(), out var infoByName))
             {
                 item.PerformedByName = infoByName.Name;
                 item.PerformedByRole = infoByName.Role;
                 item.PerformedByDisplay = infoByName.Display;
+                actorEmployeeId = infoByName.EmployeeId;
+                actorIsAdmin = infoByName.IsAdmin;
             }
             else if (!string.IsNullOrWhiteSpace(item.UserName))
             {
@@ -171,7 +181,39 @@ public static class PeopleAuditTrailEnricher
 
             item.Changes = BuildChangeRows(item.EntityName, item.Action, item.OldValues, item.NewValues, lookups);
             item.PunchInTime = ExtractPunchInTime(item.EntityName, item.OldValues, item.NewValues);
-            item.Summary = BuildSummary(item);
+
+            // Distinguish normal employee self-punch (Punch In / Punch Out) from manual admin attendance edits
+            if (string.Equals(item.EntityName, nameof(AttendanceRecord), StringComparison.OrdinalIgnoreCase)
+                && !item.Action.Equals("Delete", StringComparison.OrdinalIgnoreCase)
+                && actorEmployeeId.HasValue
+                && item.SubjectEmployeeId.HasValue
+                && actorEmployeeId.Value == item.SubjectEmployeeId.Value
+                && !actorIsAdmin)
+            {
+                item.Action = "Self Punch";
+                var punchOutRow = item.Changes?.FirstOrDefault(c => c.Field.Equals("Punch Out", StringComparison.OrdinalIgnoreCase));
+                var workedRow = item.Changes?.FirstOrDefault(c => c.Field.Equals("Worked Hours", StringComparison.OrdinalIgnoreCase));
+                item.Changes = item.Changes?
+                    .Where(c => !c.Field.Equals("Latitude", StringComparison.OrdinalIgnoreCase)
+                                && !c.Field.Equals("Longitude", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (punchOutRow != null && !string.IsNullOrWhiteSpace(punchOutRow.Current) && punchOutRow.Current != "—")
+                {
+                    var hoursPart = workedRow != null && !string.IsNullOrWhiteSpace(workedRow.Current) && workedRow.Current != "—"
+                        ? $" ({workedRow.Current} hrs)"
+                        : string.Empty;
+                    item.Summary = $"Punched Out at {punchOutRow.Current}{hoursPart}";
+                }
+                else
+                {
+                    item.Summary = "Punched In (self punch)";
+                }
+            }
+            else
+            {
+                item.Summary = BuildSummary(item);
+            }
         }
     }
 
