@@ -481,6 +481,10 @@ if (dbAvailable)
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await OrganizationSeeder.RepairNullEmployeeEmailsAsync(db);
+        // Permanently purge legacy automated "By: System" audit entries (no signed-in user).
+        await db.AuditLogs
+            .Where(a => (a.UserId == null || a.UserId == "") && (a.UserName == null || a.UserName == ""))
+            .ExecuteDeleteAsync();
         await OrganizationSeeder.EnsureSampleEmployeesIfEmptyAsync(db);
         await OpenSkyHRM.Persistence.Seeders.EmployeeLifecycleTemplateSeeder.EnsureAsync(db);
         await DocumentTemplateSeeder.SeedAsync(db);

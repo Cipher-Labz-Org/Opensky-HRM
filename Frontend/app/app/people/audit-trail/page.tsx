@@ -448,7 +448,7 @@ export default function PeopleAuditTrailPage() {
                           </div>
                         </td>
                         <td>
-                          <div className="flex flex-col gap-1">
+                          <div className="flex flex-col gap-1.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className="font-semibold text-slate-800"
@@ -462,20 +462,55 @@ export default function PeopleAuditTrailPage() {
                                 </span>
                               )}
                             </div>
-                            {row.summary && (
-                              <p className="text-[12px] leading-relaxed text-slate-600 break-words">
-                                {row.summary}
-                              </p>
+
+                            {row.action === "Update" && hasChanges ? (
+                              <ul className="space-y-1 text-[12px] text-slate-700">
+                                {row.changes!.slice(0, 3).map((c, idx) => {
+                                  const prev = c.previous && c.previous !== "—" ? c.previous : null;
+                                  const curr = c.current && c.current !== "—" ? c.current : null;
+                                  return (
+                                    <li key={`${row.id}-inline-${idx}`} className="flex flex-wrap items-center gap-1 leading-snug">
+                                      <span className="font-medium text-slate-800">{c.field}:</span>
+                                      {!prev && curr ? (
+                                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-800">{curr}</span>
+                                      ) : prev && !curr ? (
+                                        <span className="text-slate-500">
+                                          cleared <span className="line-through">{prev}</span>
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500 line-through">
+                                            {prev ?? "—"}
+                                          </span>
+                                          <span className="text-slate-400">→</span>
+                                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+                                            {curr ?? "—"}
+                                          </span>
+                                        </>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : (
+                              row.summary && (
+                                <p className="text-[12px] leading-relaxed text-slate-600 break-words">
+                                  {row.summary}
+                                </p>
+                              )
                             )}
-                            {hasChanges && (
+
+                            {hasChanges && (row.action !== "Update" || row.changes!.length > 3) && (
                               <button
                                 type="button"
                                 onClick={() => toggleExpanded(row.id)}
                                 className="mt-0.5 self-start rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 transition hover:bg-blue-50 hover:text-blue-800"
                               >
                                 {isExpanded
-                                  ? "▲ Hide details"
-                                  : `▼ View details (${row.changes!.length} ${row.changes!.length === 1 ? "field" : "fields"})`}
+                                  ? "▲ Hide full details"
+                                  : row.action === "Update"
+                                    ? `▼ Show all ${row.changes!.length} changes`
+                                    : `▼ View details (${row.changes!.length} ${row.changes!.length === 1 ? "field" : "fields"})`}
                               </button>
                             )}
                           </div>

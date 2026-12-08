@@ -15,6 +15,25 @@ namespace OpenSkyHRM.Application.Services;
 public static class PeopleAuditTrailEnricher
 {
     private static readonly Regex InsertSpaceBeforeCaps = new("(\\B[A-Z])", RegexOptions.Compiled);
+    private static readonly TimeZoneInfo OfficeTimeZone = ResolveOfficeTimeZone();
+
+    private static TimeZoneInfo ResolveOfficeTimeZone()
+    {
+        foreach (var id in new[] { "Asia/Colombo", "Sri Lanka Standard Time" })
+        {
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch { /* try next */ }
+        }
+        return TimeZoneInfo.CreateCustomTimeZone("Asia/Colombo", TimeSpan.FromHours(5.5), "Sri Lanka Standard Time", "Sri Lanka Standard Time");
+    }
+
+    private static DateTime ToOfficeWallTime(DateTime dt) =>
+        dt.Kind switch
+        {
+            DateTimeKind.Utc => TimeZoneInfo.ConvertTimeFromUtc(dt, OfficeTimeZone),
+            DateTimeKind.Local => TimeZoneInfo.ConvertTimeFromUtc(dt.ToUniversalTime(), OfficeTimeZone),
+            _ => dt,
+        };
 
     private static readonly HashSet<string> DateOnlyProperties = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -208,10 +227,10 @@ public static class PeopleAuditTrailEnricher
 
             var preview = changes
                 .Take(3)
-                .Select(c => $"{c.Field}: {Truncate(c.Previous ?? "—", 32)} → {Truncate(c.Current ?? "—", 32)}")
+                .Select(FormatChangePhrase)
                 .ToList();
             var suffix = changes.Count > 3 ? $" (+{changes.Count - 3} more)" : string.Empty;
-            return $"Edited {string.Join("; ", preview)}{suffix}";
+            return $"{string.Join(" · ", preview)}{suffix}";
         }
 
         if (item.Action.Equals("Create", StringComparison.OrdinalIgnoreCase))
@@ -231,6 +250,17 @@ public static class PeopleAuditTrailEnricher
         }
 
         return $"{item.Action} {friendlyEntity}";
+    }
+
+    private static string FormatChangePhrase(PeopleAuditChangeRowDto c)
+    {
+        var prev = string.IsNullOrWhiteSpace(c.Previous) ? "—" : c.Previous.Trim();
+        var curr = string.IsNullOrWhiteSpace(c.Current) ? "—" : c.Current.Trim();
+        if (prev == "—" && curr != "—")
+            return $"{c.Field} set to {Truncate(curr, 50)}";
+        if (curr == "—" && prev != "—")
+            return $"{c.Field} cleared (was {Truncate(prev, 50)})";
+        return $"{c.Field}: {Truncate(prev, 40)} → {Truncate(curr, 40)}";
     }
 
     private static string? PickHighlightLabel(IReadOnlyList<PeopleAuditChangeRowDto>? changes, bool useCurrent)
@@ -445,12 +475,9 @@ public static class PeopleAuditTrailEnricher
             var prev = FormatValue(entityName, key, oldN, lookups);
             var curr = FormatValue(entityName, key, newN, lookups);
 
-            // For RolePermissions and AttendanceRecord context fields, keep informative rows visible
+            // Keep RolePermissions context rows; for all other updates only show fields that actually changed
             var keepContextRow =
-                string.Equals(entityName, "RolePermissions", StringComparison.OrdinalIgnoreCase)
-                || (string.Equals(entityName, nameof(AttendanceRecord), StringComparison.OrdinalIgnoreCase)
-                    && (string.Equals(key, nameof(AttendanceRecord.PunchIn), StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(key, nameof(AttendanceRecord.Date), StringComparison.OrdinalIgnoreCase)));
+                string.Equals(entityName, "RolePermissions", StringComparison.OrdinalIgnoreCase);
 
             if (action.Equals("Update", StringComparison.OrdinalIgnoreCase) && prev == curr && !keepContextRow)
                 continue;
@@ -552,17 +579,13 @@ public static class PeopleAuditTrailEnricher
 
     private static string FormatDateTimeValue(string propName, DateTime dt)
     {
-        if (DateOnlyProperties.Contains(propName) && dt.TimeOfDay == TimeSpan.Zero)
-            return dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var office = ToOfficeWallTime(dt);
+        if (DateOnlyProperties.Contains(propName) && office.TimeOfDay == TimeSpan.Zero)
+            return office.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
 
-        var includeSeconds = ExactTimeProperties.Contains(propName) || dt.Second != 0;
+        var includeSeconds = ExactTimeProperties.Contains(propName) || office.Second != 0;
         var fmt = includeSeconds ? "MMM d, yyyy, hh:mm:ss tt" : "MMM d, yyyy, hh:mm tt";
-
-        if (dt.Kind == DateTimeKind.Unspecified)
-            return dt.ToString(fmt, CultureInfo.InvariantCulture) + " (office)";
-        if (dt.Kind == DateTimeKind.Utc)
-            return dt.ToString(fmt, CultureInfo.InvariantCulture) + " UTC";
-        return dt.ToString(fmt, CultureInfo.InvariantCulture);
+        return office.ToString(fmt, CultureInfo.InvariantCulture);
     }
 
     private static string FriendlyFieldName(string propertyName)
