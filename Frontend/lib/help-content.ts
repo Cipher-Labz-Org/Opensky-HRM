@@ -286,7 +286,7 @@ export const HELP_CONTENT_BY_SLUG: Record<string, HelpContentDoc> = {
       title: "Overview",
       tabLabel: "Overview",
       paragraphs: [
-        "Policy & Settings is where administrators configure leave types, attendance rules, entitlements, the mobile app connection QR, and other tenant-wide options.",
+        "Policy & Settings is where administrators configure leave types, attendance rules, entitlements, the mobile app connection QR, mobile sign-in (stay signed in until the 1st of each month, or ask every time the app opens), and other tenant-wide options.",
         "Company logo and legal details live under Company Profile.",
         "Changes may require elevated permissions.",
       ],

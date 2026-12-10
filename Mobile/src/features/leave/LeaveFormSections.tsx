@@ -60,6 +60,11 @@ export function LeaveTypeOption({ type, selected, onSelect }: LeaveTypeOptionPro
             {type.description}
           </Text>
         ) : null}
+        {type.allowHalfDay && !type.allowShortLeave ? (
+          <Text className="mt-0.5 text-xs font-medium" style={{ color: colors.accent }}>
+            Half day available
+          </Text>
+        ) : null}
       </View>
       {selected ? (
         <Ionicons name="checkmark-circle" size={22} color={colors.accent} />
@@ -94,27 +99,68 @@ export function FormSection({ title, icon, children }: FormSectionProps) {
   );
 }
 
+interface DurationChoiceProps {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}
+
+export function DurationChoice({ label, selected, onPress }: DurationChoiceProps) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} className="mb-2 flex-1">
+      {({ pressed }) => (
+        <View
+          className="flex-row items-center justify-center gap-2 rounded-2xl border px-3 py-3"
+          style={{
+            opacity: pressed ? 0.92 : 1,
+            borderColor: selected ? colors.accent : colors.border,
+            borderWidth: selected ? 1.5 : 1,
+            backgroundColor: selected ? colors.primaryLight : colors.surface,
+          }}
+        >
+          <Ionicons
+            name={selected ? "checkmark-circle" : "ellipse-outline"}
+            size={18}
+            color={selected ? colors.accent : colors.muted}
+          />
+          <Text className="font-semibold" style={{ color: selected ? colors.navyMid : colors.text }}>
+            {label}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+function formatRequestedDays(days: number): string {
+  if (Number.isInteger(days)) return String(days);
+  return String(Math.round(days * 100) / 100);
+}
+
 interface DaysSummaryBannerProps {
   days: number;
   startDate: string;
   endDate: string;
+  detail?: string;
 }
 
-export function DaysSummaryBanner({ days, startDate, endDate }: DaysSummaryBannerProps) {
+export function DaysSummaryBanner({ days, startDate, endDate, detail }: DaysSummaryBannerProps) {
+  const dayLabel = days === 1 || days === 0.5 ? "day" : "days";
+  const range = startDate === endDate ? startDate : `${startDate} → ${endDate}`;
   return (
     <View
       className="mb-4 mt-3 flex-row items-center gap-3 rounded-2xl border px-4 py-3"
       style={{ borderColor: colors.accentSoft, backgroundColor: colors.accentSoft }}
     >
       <View className="rounded-full px-3 py-2" style={{ backgroundColor: colors.accent }}>
-        <Text className="text-lg font-bold text-white">{days}</Text>
+        <Text className="text-lg font-bold text-white">{formatRequestedDays(days)}</Text>
       </View>
       <View className="min-w-0 flex-1">
         <Text className="text-sm font-semibold" style={{ color: colors.navy }}>
-          {days} day{days === 1 ? "" : "s"} requested
+          {formatRequestedDays(days)} {dayLabel} requested
         </Text>
         <Text className="mt-0.5 text-xs text-muted">
-          {startDate} → {endDate}
+          {detail ? `${detail} · ${range}` : range}
         </Text>
       </View>
     </View>

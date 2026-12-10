@@ -91,7 +91,9 @@ export function ApprovalRequestCard({
           </View>
           <View className="min-w-0 flex-1">
             <Text className="text-sm font-semibold" style={{ color: colors.navyMid }}>
-              {request.totalDays} day{request.totalDays === 1 ? "" : "s"} requested
+              {request.durationKind === "HalfDay"
+                ? `Half day (${request.halfDayPeriod === "Afternoon" ? "Afternoon" : "Morning"})`
+                : `${request.totalDays} day${request.totalDays === 1 ? "" : "s"} requested`}
             </Text>
             <Text className="mt-0.5 text-xs text-muted">{formatApprovalDateRange(request)}</Text>
           </View>

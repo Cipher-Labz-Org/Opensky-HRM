@@ -16,6 +16,10 @@ export function approvalLevelLabel(status: string, level: number): string {
 }
 
 export function formatApprovalDateRange(request: LeaveRequest): string {
+  if (request.durationKind === "HalfDay") {
+    const when = request.halfDayPeriod === "Afternoon" ? "Afternoon" : "Morning";
+    return `${formatDate(request.startDate)} · Half day (${when})`;
+  }
   return `${formatDate(request.startDate)} – ${formatDate(request.endDate)}`;
 }
 

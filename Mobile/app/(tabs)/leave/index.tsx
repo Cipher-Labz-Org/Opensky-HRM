@@ -108,7 +108,9 @@ export default function LeaveScreen() {
                 meta={formatLeaveActivityMeta(
                   request.startDate,
                   request.endDate,
-                  request.totalDays
+                  request.totalDays,
+                  request.durationKind,
+                  request.halfDayPeriod,
                 )}
                 status={request.status}
                 icon="airplane-outline"

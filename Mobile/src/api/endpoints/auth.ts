@@ -10,7 +10,11 @@ import type {
   UserProfile,
 } from "@/types/auth";
 
-export async function login(body: { username: string; password: string }): Promise<AuthResponse> {
+export async function login(body: {
+  username: string;
+  password: string;
+  keepSignedIn?: boolean;
+}): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify(body),

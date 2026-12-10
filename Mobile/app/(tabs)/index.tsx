@@ -315,7 +315,13 @@ export default function HomeScreen() {
                   key={item.id}
                   title={item.employeeName}
                   subtitle={item.leaveTypeName}
-                  meta={formatLeaveActivityMeta(item.startDate, item.endDate, item.totalDays)}
+                  meta={formatLeaveActivityMeta(
+                    item.startDate,
+                    item.endDate,
+                    item.totalDays,
+                    item.durationKind,
+                    item.halfDayPeriod,
+                  )}
                   status={item.status}
                   icon="document-text-outline"
                   iconColor={LOGIN_THEME.skyBlue}
@@ -355,7 +361,13 @@ export default function HomeScreen() {
                   key={item.id}
                   title={item.leaveTypeName}
                   subtitle={item.status}
-                  meta={formatLeaveActivityMeta(item.startDate, item.endDate, item.totalDays)}
+                  meta={formatLeaveActivityMeta(
+                    item.startDate,
+                    item.endDate,
+                    item.totalDays,
+                    item.durationKind,
+                    item.halfDayPeriod,
+                  )}
                   status={item.status}
                   icon="airplane-outline"
                   iconColor={LOGIN_THEME.green}

@@ -1,6 +1,7 @@
 import "../global.css";
 
 import { useEffect } from "react";
+import { AppState } from "react-native";
 import { Stack } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -32,10 +33,27 @@ function Bootstrap() {
 
   useEffect(() => {
     void (async () => {
-      await Promise.all([hydrateConfig(), hydrateAuth()]);
+      await hydrateConfig();
+      await hydrateAuth();
       await SplashScreen.hideAsync();
     })();
   }, [hydrateAuth, hydrateConfig]);
+
+  useEffect(() => {
+    if (!authHydrated) return;
+    const timer = setInterval(() => {
+      void useAuthStore.getState().enforceMonthlySignIn();
+    }, 60_000);
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        void useAuthStore.getState().enforceMonthlySignIn();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [authHydrated]);
 
   if (!authHydrated || !configHydrated) {
     return null;

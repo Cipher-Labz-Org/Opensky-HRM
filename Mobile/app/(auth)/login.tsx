@@ -20,15 +20,22 @@ export default function LoginScreen() {
   const apiBaseUrl = useConfigStore((s) => s.apiBaseUrl);
   const login = useAuthStore((s) => s.login);
   const isAuthenticating = useAuthStore((s) => s.isAuthenticating);
+  const keepSignedIn = useAuthStore((s) => s.keepSignedIn);
+  const signInPrompt = useAuthStore((s) => s.signInPrompt);
+  const savedUsername = useAuthStore((s) => s.savedUsername);
 
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(keepSignedIn ? savedUsername : "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const logoUri = buildAssetUrl(apiBaseUrl ?? "", companyLogoUrl);
-  const subtitle = companyName
-    ? `Sign in to access your ${companyName} workspace`
-    : "Sign in to access your OpenSky HRM workspace";
+  const monthly = signInPrompt === "monthly";
+  const title = monthly ? "Monthly sign-in" : "Welcome Back!";
+  const subtitle = monthly
+    ? "It's a new month. Enter your username and password once. After this, the app opens without the sign-in page until the 1st of next month."
+    : companyName
+      ? `Sign in to access your ${companyName} workspace`
+      : "Sign in to access your OpenSky HRM workspace";
 
   const onSubmit = async () => {
     const user = username.trim();
@@ -65,7 +72,7 @@ export default function LoginScreen() {
   return (
     <LoginScreenLayout compact>
       <View style={{ alignSelf: "stretch", width: "100%" }}>
-        <LoginFormCard title="Welcome Back!" subtitle={subtitle} logoUri={logoUri}>
+        <LoginFormCard title={title} subtitle={subtitle} logoUri={logoUri}>
           <View style={{ marginBottom: 16, alignSelf: "stretch" }}>
             <AuthInputField
               label="Username or email"
@@ -128,13 +135,27 @@ export default function LoginScreen() {
         {/* Sign In OUTSIDE the card so Android never paints it invisible */}
         <View style={{ marginTop: 16, marginBottom: 12, alignSelf: "stretch", width: "100%" }}>
           <LoginPrimaryButton
-            title="Sign In"
+            title={monthly ? "Save and continue" : "Sign In"}
             icon="log-in-outline"
             loading={isAuthenticating}
             disabled={isAuthenticating}
             onPress={() => void onSubmit()}
           />
         </View>
+
+        {keepSignedIn && !monthly ? (
+          <Text
+            style={{
+              marginBottom: 12,
+              textAlign: "center",
+              fontSize: 13,
+              lineHeight: 18,
+              color: LOGIN_THEME.muted,
+            }}
+          >
+            Sign in once. This app then opens without asking again until the 1st of next month.
+          </Text>
+        ) : null}
 
         <Text
           style={{

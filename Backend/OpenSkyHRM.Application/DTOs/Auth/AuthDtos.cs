@@ -4,6 +4,13 @@ public class LoginDto
 {
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Mobile only. When true, and the company keep-signed-in setting is on,
+    /// the token lasts long enough for the app to stay open until the next monthly sign-in.
+    /// Web sign-in leaves this false.
+    /// </summary>
+    public bool KeepSignedIn { get; set; }
 }
 
 public class AuthResponseDto

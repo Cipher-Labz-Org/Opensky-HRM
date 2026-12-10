@@ -59,6 +59,8 @@ export async function createLeaveRequestWithDocument(
   formData.append("startDate", fields.startDate);
   formData.append("endDate", fields.endDate);
   formData.append("totalDays", String(fields.totalDays));
+  if (fields.durationKind) formData.append("durationKind", fields.durationKind);
+  if (fields.halfDayPeriod) formData.append("halfDayPeriod", fields.halfDayPeriod);
   if (fields.reason) formData.append("reason", fields.reason);
   if (fields.coveragePerson) formData.append("coveragePerson", fields.coveragePerson);
   formData.append("medicalCertificate", {

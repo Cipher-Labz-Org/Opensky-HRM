@@ -7,4 +7,4 @@ export {
 } from "./LeavePageHeader";
 export type { LeaveSummaryStat } from "./LeavePageHeader";
 export { LeaveBalanceCard } from "./LeaveBalanceCard";
-export { LeaveTypeOption, FormSection, DaysSummaryBanner } from "./LeaveFormSections";
+export { LeaveTypeOption, FormSection, DaysSummaryBanner, DurationChoice } from "./LeaveFormSections";

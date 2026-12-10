@@ -21,6 +21,8 @@ export interface LeaveType {
   defaultDaysPerYear: number;
   isPaid: boolean;
   isActive: boolean;
+  allowHalfDay?: boolean;
+  allowShortLeave?: boolean;
 }
 
 export interface LeaveRequest {
@@ -32,6 +34,8 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   totalDays: number;
+  durationKind?: string | null;
+  halfDayPeriod?: string | null;
   reason: string | null;
   status: string;
   coveragePerson: string | null;
@@ -64,6 +68,8 @@ export interface CreateLeaveRequest {
   startDate: string;
   endDate: string;
   totalDays: number;
+  durationKind?: "FullDay" | "HalfDay";
+  halfDayPeriod?: "Morning" | "Afternoon" | null;
   reason?: string;
   coveragePerson?: string;
 }

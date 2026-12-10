@@ -146,6 +146,12 @@ public class SystemSettingsController : ControllerBase
             });
         }
 
+        if (string.Equals(key, MobileAppSignInSettings.KeepSignedInKey, StringComparison.OrdinalIgnoreCase)
+            && !MobileAppSignInSettings.IsExplicitBoolean(dto.Value))
+        {
+            return BadRequest(new { message = "Use true or false for mobile keep-signed-in." });
+        }
+
         if (string.Equals(key, CasualLeaveNewHireAccrualSettings.EnabledKey, StringComparison.OrdinalIgnoreCase)
             && !CasualLeaveNewHireAccrualSettings.IsEnabled(dto.Value)
             && !string.Equals(dto.Value.Trim(), "false", StringComparison.OrdinalIgnoreCase))

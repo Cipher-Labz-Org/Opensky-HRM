@@ -45,6 +45,10 @@ export default function SettingsPage() {
   const [attendanceCheckInMode, setAttendanceCheckInMode] = useState("BusinessUnitQr");
   const [attendanceModeSaving, setAttendanceModeSaving] = useState(false);
   const [attendanceModeMsg, setAttendanceModeMsg] = useState("");
+  const [mobileKeepSignedIn, setMobileKeepSignedIn] = useState(true);
+  const [mobileSignInSaving, setMobileSignInSaving] = useState(false);
+  const [mobileSignInMsg, setMobileSignInMsg] = useState("");
+  const [mobileSignInError, setMobileSignInError] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [counts, setCounts] = useState<CountSummary>({ businessUnits: 0, grades: 0, jobTitles: 0, locations: 0, statuses: 0, empStatuses: 0, skills: 0, skillTemplates: 0, attachmentTypes: 0, attendancePlaces: 0 });
 
@@ -114,6 +118,8 @@ export default function SettingsPage() {
     const prefix = getSystemSetting(settings, "EmployeeCodePrefix");
     if (prefix !== undefined) setCodePrefix(prefix);
     setAttendanceCheckInMode(getSystemSetting(settings, "AttendanceCheckInMode") ?? "BusinessUnitQr");
+    const keepSignedIn = getSystemSetting(settings, "MobileApp_KeepSignedIn");
+    setMobileKeepSignedIn(keepSignedIn !== "false");
     setCompanyName(getSystemSetting(settings, "CompanyName") ?? "");
     const casualAccrual = getSystemSetting(settings, "CasualLeaveNewHireHalfDayAccrualEnabled");
     setCasualNewHireHalfDayEnabled(casualAccrual === "true");
@@ -311,6 +317,26 @@ export default function SettingsPage() {
       setCasualNewHireMsg(err instanceof Error ? err.message : "Failed to save.");
     } finally {
       setCasualNewHireSaving(false);
+    }
+  }
+
+  async function saveMobileKeepSignedIn(next: boolean) {
+    setMobileKeepSignedIn(next);
+    setMobileSignInSaving(true);
+    setMobileSignInMsg("");
+    setMobileSignInError(false);
+    try {
+      await apiFetch("/api/system-settings/MobileApp_KeepSignedIn", {
+        method: "PUT",
+        body: JSON.stringify({ value: next ? "true" : "false" }),
+      });
+      setMobileSignInMsg(next ? "Mobile app will remember sign-in." : "Mobile app will ask every time it opens.");
+    } catch (err) {
+      setMobileKeepSignedIn(!next);
+      setMobileSignInError(true);
+      setMobileSignInMsg(err instanceof Error ? err.message : "Failed to save mobile sign-in setting.");
+    } finally {
+      setMobileSignInSaving(false);
     }
   }
 
@@ -1038,6 +1064,31 @@ export default function SettingsPage() {
               Employees scan this QR code in the <strong>OpenSky HRM</strong> mobile app to connect to this
               company&apos;s backend. You can also share the backend URL manually if scanning is not possible.
             </p>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-[var(--bg-subtle)] px-4 py-3">
+              <input
+                type="checkbox"
+                checked={!mobileKeepSignedIn}
+                disabled={mobileSignInSaving}
+                onChange={(e) => void saveMobileKeepSignedIn(!e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+              />
+              <span>
+                <strong className="block text-sm font-semibold text-[var(--text)]">
+                  Ask for username and password every time the mobile app opens
+                </strong>
+                <span className="mt-1 block text-xs leading-relaxed text-[var(--text-muted)]">
+                  Off: employees sign in once. The app saves that sign-in and opens straight to home, the same
+                  way the Facebook app stays open. On the 1st of each month it asks for the username and
+                  password again. After they sign in, they continue without the login page until the next 1st.
+                  On: the login page is shown every time the app is opened.
+                </span>
+              </span>
+            </label>
+            {mobileSignInMsg ? (
+              <p className={`text-xs font-medium ${mobileSignInError ? "text-red-500" : "text-green-600"}`}>
+                {mobileSignInMsg}
+              </p>
+            ) : null}
             <MobileConnectionQr companyName={companyName} />
           </div>
         </div>

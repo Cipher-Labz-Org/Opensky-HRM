@@ -5,6 +5,7 @@ using OpenSkyHRM.Api.Services;
 using OpenSkyHRM.Application.Interfaces;
 using OpenSkyHRM.Application.Options;
 using OpenSkyHRM.Api.Services.Storage;
+using OpenSkyHRM.Domain;
 using QRCoder;
 
 namespace OpenSkyHRM.Api.Controllers;
@@ -38,6 +39,8 @@ public class MobileController : ControllerBase
         var apiBaseUrl = ResolvePublicApiBaseUrl();
         var companyName = (await _systemSettings.GetAsync("CompanyName") ?? "").Trim();
         var logo = (await _systemSettings.GetAsync("CompanyLogoUrl") ?? "").Trim();
+        var keepSignedIn = MobileAppSignInSettings.IsKeepSignedIn(
+            await _systemSettings.GetAsync(MobileAppSignInSettings.KeepSignedInKey));
 
         return Ok(new
         {
@@ -45,6 +48,7 @@ public class MobileController : ControllerBase
             companyName = string.IsNullOrEmpty(companyName) ? "OpenSky HRM" : companyName,
             companyLogoUrl = string.IsNullOrEmpty(logo) ? null : logo,
             companyId = FileStoragePathHelper.SanitizeSegment(_fileStorage.ResolvedCompanyFolder),
+            keepSignedIn,
         });
     }
 

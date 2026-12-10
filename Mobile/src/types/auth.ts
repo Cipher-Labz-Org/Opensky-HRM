@@ -38,6 +38,8 @@ export interface MobileConnectionInfo {
   companyName: string;
   companyLogoUrl: string | null;
   companyId: string;
+  /** When false, the mobile app asks for username and password every time it opens. */
+  keepSignedIn?: boolean;
 }
 
 export interface ChangePasswordRequest {

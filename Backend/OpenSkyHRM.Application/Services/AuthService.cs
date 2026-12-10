@@ -82,7 +82,8 @@ public class AuthService : IAuthService
         user.LastLoginAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
         await _db.SaveChangesAsync();
 
-        var (token, expiresAt) = GenerateJwt(user);
+        var keepSignedIn = dto.KeepSignedIn && await IsMobileKeepSignedInEnabledAsync();
+        var (token, expiresAt) = GenerateJwt(user, keepSignedIn);
 
         var licensedModules = (await _licensing.GetEffectiveModuleCodesAsync()).ToList();
 
@@ -680,13 +681,31 @@ public class AuthService : IAuthService
         }
     }
 
-    private (string token, DateTime expiresAt) GenerateJwt(User user)
+    /// <summary>
+    /// Long enough to cover a full local calendar month plus the 1st of the next month
+    /// in any timezone. The mobile app still requires a fresh sign-in on the first open
+    /// of each new month and deletes the saved session then.
+    /// </summary>
+    private const int MobileKeepSignedInDays = 35;
+
+    private async Task<bool> IsMobileKeepSignedInEnabledAsync()
+    {
+        var raw = await _db.SystemSettings.AsNoTracking()
+            .Where(s => s.Key == MobileAppSignInSettings.KeepSignedInKey)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync();
+        return MobileAppSignInSettings.IsKeepSignedIn(raw);
+    }
+
+    private (string token, DateTime expiresAt) GenerateJwt(User user, bool mobileKeepSignedIn = false)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
             _config["Jwt:Key"] ?? "OpenSkyHRM-Default-Key-256bit-ChangeMe!!"));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var expiresMinutes = int.TryParse(_config["Jwt:ExpiresInMinutes"], out var m) ? m : 480;
-        var expiresAt = DateTime.UtcNow.AddMinutes(expiresMinutes);
+        var expiresAt = mobileKeepSignedIn
+            ? DateTime.UtcNow.AddDays(MobileKeepSignedInDays)
+            : DateTime.UtcNow.AddMinutes(expiresMinutes);
 
         var roles = user.UserRoles
             .Select(ur => ur.Role)

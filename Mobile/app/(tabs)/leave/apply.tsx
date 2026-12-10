@@ -9,6 +9,7 @@ import { Button, DateField, Field, LoadingState } from "@/components/ui";
 import { DashboardCtaButton } from "@/features/dashboard";
 import {
   DaysSummaryBanner,
+  DurationChoice,
   FormSection,
   LeavePageHeader,
   LeaveTypeOption,
@@ -28,6 +29,8 @@ export default function ApplyLeaveScreen() {
   const queryClient = useQueryClient();
 
   const [leaveTypeId, setLeaveTypeId] = useState("");
+  const [durationKind, setDurationKind] = useState<"FullDay" | "HalfDay">("FullDay");
+  const [halfDayPeriod, setHalfDayPeriod] = useState<"Morning" | "Afternoon">("Morning");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [reason, setReason] = useState("");
@@ -46,14 +49,21 @@ export default function ApplyLeaveScreen() {
     [leaveTypeId, typesQuery.data]
   );
 
+  const isShortLeave =
+    selectedType?.code?.toUpperCase() === "LT-SHL" || Boolean(selectedType?.allowShortLeave);
+  const allowHalfDay = Boolean(selectedType?.allowHalfDay) && !isShortLeave;
+  const isHalfDay = allowHalfDay && durationKind === "HalfDay";
+  const effectiveEndDate = isHalfDay ? startDate : endDate;
+
   const totalDays = useMemo(() => {
+    if (isHalfDay) return startDate ? 0.5 : 0;
     if (!startDate || !endDate) return 0;
     try {
       return daysBetweenInclusive(startDate, endDate);
     } catch {
       return 0;
     }
-  }, [startDate, endDate]);
+  }, [endDate, isHalfDay, startDate]);
 
   const requiresMedical = selectedType?.code?.toLowerCase().includes("sick") && totalDays > 2;
 
@@ -73,8 +83,8 @@ export default function ApplyLeaveScreen() {
   };
 
   const onSubmit = async () => {
-    if (!employeeId || !leaveTypeId || !startDate || !endDate) {
-      Alert.alert("Missing fields", "Select leave type and date range.");
+    if (!employeeId || !leaveTypeId || !startDate || !effectiveEndDate) {
+      Alert.alert("Missing fields", isHalfDay ? "Select a leave type and date." : "Select leave type and date range.");
       return;
     }
     if (!reason.trim()) {
@@ -96,8 +106,10 @@ export default function ApplyLeaveScreen() {
         employeeId,
         leaveTypeId,
         startDate,
-        endDate,
+        endDate: effectiveEndDate,
         totalDays,
+        durationKind: isHalfDay ? ("HalfDay" as const) : ("FullDay" as const),
+        halfDayPeriod: isHalfDay ? halfDayPeriod : null,
         reason: reason.trim() || undefined,
         coveragePerson: coveragePerson.trim() || undefined,
       };
@@ -152,32 +164,79 @@ export default function ApplyLeaveScreen() {
                 key={type.id}
                 type={type}
                 selected={leaveTypeId === type.id}
-                onSelect={setLeaveTypeId}
+                onSelect={(id) => {
+                  setLeaveTypeId(id);
+                  const next = typesQuery.data?.find((type) => type.id === id);
+                  const nextIsShort =
+                    next?.code?.toUpperCase() === "LT-SHL" || Boolean(next?.allowShortLeave);
+                  if (!next?.allowHalfDay || nextIsShort) setDurationKind("FullDay");
+                }}
               />
             ))}
           </FormSection>
 
+          {allowHalfDay ? (
+            <FormSection title="Duration" icon="time-outline">
+              <View className="flex-row gap-2">
+                <DurationChoice
+                  label="Full day"
+                  selected={!isHalfDay}
+                  onPress={() => setDurationKind("FullDay")}
+                />
+                <DurationChoice
+                  label="Half day"
+                  selected={isHalfDay}
+                  onPress={() => {
+                    setDurationKind("HalfDay");
+                    if (startDate) setEndDate(startDate);
+                  }}
+                />
+              </View>
+              {isHalfDay ? (
+                <View className="mt-1 flex-row gap-2">
+                  <DurationChoice
+                    label="Morning"
+                    selected={halfDayPeriod === "Morning"}
+                    onPress={() => setHalfDayPeriod("Morning")}
+                  />
+                  <DurationChoice
+                    label="Afternoon"
+                    selected={halfDayPeriod === "Afternoon"}
+                    onPress={() => setHalfDayPeriod("Afternoon")}
+                  />
+                </View>
+              ) : null}
+            </FormSection>
+          ) : null}
+
           <FormSection title="Dates" icon="calendar-outline">
             <DateField
-              label="Start date"
-              placeholder="Select start date"
+              label={isHalfDay ? "Date" : "Start date"}
+              placeholder={isHalfDay ? "Select date" : "Select start date"}
               value={startDate}
               onChange={(value) => {
                 setStartDate(value);
-                if (!endDate || endDate < value) setEndDate(value);
+                if (isHalfDay || !endDate || endDate < value) setEndDate(value);
               }}
             />
-            <View className="mt-3">
-              <DateField
-                label="End date"
-                placeholder="Select end date"
-                value={endDate}
-                onChange={setEndDate}
-                minimumDate={startDate ? new Date(`${startDate}T00:00:00`) : undefined}
-              />
-            </View>
+            {isHalfDay ? null : (
+              <View className="mt-3">
+                <DateField
+                  label="End date"
+                  placeholder="Select end date"
+                  value={endDate}
+                  onChange={setEndDate}
+                  minimumDate={startDate ? new Date(`${startDate}T00:00:00`) : undefined}
+                />
+              </View>
+            )}
             {totalDays > 0 ? (
-              <DaysSummaryBanner days={totalDays} startDate={startDate} endDate={endDate} />
+              <DaysSummaryBanner
+                days={totalDays}
+                startDate={startDate}
+                endDate={effectiveEndDate}
+                detail={isHalfDay ? (halfDayPeriod === "Afternoon" ? "Afternoon" : "Morning") : undefined}
+              />
             ) : null}
           </FormSection>
 

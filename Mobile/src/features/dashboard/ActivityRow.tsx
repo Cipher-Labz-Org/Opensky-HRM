@@ -61,6 +61,17 @@ export function ActivityRow({
   );
 }
 
-export function formatLeaveActivityMeta(startDate: string, endDate: string, totalDays: number): string {
-  return `${formatDate(startDate)} – ${formatDate(endDate)} · ${totalDays} day${totalDays === 1 ? "" : "s"}`;
+export function formatLeaveActivityMeta(
+  startDate: string,
+  endDate: string,
+  totalDays: number,
+  durationKind?: string | null,
+  halfDayPeriod?: string | null,
+): string {
+  if (durationKind === "HalfDay") {
+    const when = halfDayPeriod === "Afternoon" ? "Afternoon" : "Morning";
+    return `${formatDate(startDate)} · Half day (${when})`;
+  }
+  const dayLabel = totalDays === 1 ? "day" : "days";
+  return `${formatDate(startDate)} – ${formatDate(endDate)} · ${totalDays} ${dayLabel}`;
 }
